@@ -66,3 +66,18 @@ def test_negative_cast_matches_bare_negative() -> None:
 
 def test_exponent_is_not_trimmed() -> None:
     assert not identical("x = 1.0e10", "x = 1.0e1")
+
+
+@pytest.mark.parametrize(
+    ("expression", "bare"),
+    [
+        ("CAST(1.9 AS INTEGER)", "1.9"),
+        ("CAST(128 AS TINYINT)", "128"),
+        ("CAST(9007199254740993 AS DOUBLE)", "9007199254740993"),
+        ("CAST('2020-01-02 03:04:05' AS DATE)", "'2020-01-02 03:04:05'"),
+    ],
+)
+def test_value_changing_cast_is_preserved(expression, bare):
+    where = f"x = {expression}"
+    assert normalize_where(where) == where
+    assert not identical(where, f"x = {bare}")

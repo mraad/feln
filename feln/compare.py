@@ -49,8 +49,6 @@ def _relation_credit(ra: Relation | None, rb: Relation | None) -> float:
         return 1.0
     if canon_kind(ra.kind) != canon_kind(rb.kind):
         return 0.0
-    if canon_kind(ra.kind) not in DISTANCE_KINDS:
-        return 0.5
     metres_a = to_meters(ra.distance, ra.unit)
     metres_b = to_meters(rb.distance, rb.unit)
     if metres_a is None or metres_b is None:
@@ -156,6 +154,17 @@ def _relation_at(feln: FELN, index: int | None) -> Relation | None:
     return parse_relation(feln.relations[index - 1])
 
 
+def _relation_score(a: FELN, b: FELN, pairs: list[tuple[int | None, int | None]]) -> float:
+    count = max(len(a.relations), len(b.relations))
+    if not count:
+        return 1.0
+    return sum(_relation_credit(_relation_at(a, i), _relation_at(b, j)) for i, j in pairs) / count
+
+
+def _exact_with_repeated_layers(a: FELN, b: FELN) -> bool:
+    return len({name.strip().lower() for name in a.layers}) < len(a.layers) and a.same(b)
+
+
 def canonical_relation(rel: str) -> str:
     """Stable relation text: aliased kind, distance in metres when convertible."""
     parsed = parse_relation(rel)
@@ -195,6 +204,8 @@ class FELNCompare:
     @staticmethod
     def structural(a: FELN, b: FELN) -> float:
         """Weighted score in ``[0, 1]``. Secondaries are matched by name, not index."""
+        if _exact_with_repeated_layers(a, b):
+            return 1.0
         pairs = _align(a, b)
         max_n = max(len(a.layers), len(b.layers))
         layer_hits = 0.0
@@ -211,41 +222,22 @@ class FELNCompare:
         layer_score = layer_hits / max_n
         where_score = where_hits / max_n
 
-        max_r = max(len(a.relations), len(b.relations))
-        if max_r == 0:
-            relation_score = 1.0
-        else:
-            rel_hits = 0.0
-            for ia, ib in pairs:
-                if ia == 0 and ib == 0:
-                    continue
-                ra = parse_relation(a.relations[ia - 1]) if ia is not None else None
-                rb = parse_relation(b.relations[ib - 1]) if ib is not None else None
-                rel_hits += _relation_credit(ra, rb)
-            relation_score = rel_hits / max_r
-
+        relation_score = _relation_score(a, b, pairs)
         return _LAYER_W * layer_score + _WHERE_W * where_score + _REL_W * relation_score
 
     @staticmethod
     def partial(a: FELN, b: FELN) -> float:
         """``structural`` with graded credit: any-position layer match (swapped primary
         keeps ``_SWAP_PENALTY``), per-predicate WHERE credit, relation credit. ``[0, 1]``."""
+        if _exact_with_repeated_layers(a, b):
+            return 1.0
         pairs = _align_any(a, b)
         max_n = max(len(a.layers), len(b.layers))
         matched = [(ia, ib) for ia, ib in pairs if ia is not None and ib is not None]
         same_primary = a.layers[0].strip().lower() == b.layers[0].strip().lower()
         layer_score = len(matched) / max_n * (1.0 if same_primary else _SWAP_PENALTY)
         where_score = sum(where_credit(a.where[ia], b.where[ib]) for ia, ib in matched) / max_n
-        max_r = max(len(a.relations), len(b.relations))
-        if max_r == 0:
-            relation_score = 1.0
-        else:
-            rel_hits = sum(
-                _relation_credit(_relation_at(a, ia), _relation_at(b, ib))
-                for ia, ib in pairs
-                if not (ia == 0 and ib == 0)
-            )
-            relation_score = rel_hits / max_r
+        relation_score = _relation_score(a, b, pairs)
         return _LAYER_W * layer_score + _WHERE_W * where_score + _REL_W * relation_score
 
     @staticmethod

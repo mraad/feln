@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import contextlib
+from datetime import date
+from decimal import Decimal
 from functools import lru_cache
 
 import sqlglot
@@ -23,20 +25,33 @@ def _trim_number(lit: exp.Literal) -> exp.Literal:
 
 
 def _strip_literal_casts(node: exp.Expression) -> exp.Expression:
-    # ``cast(2 as SMALLINT)``, ``timestamp '1995-01-01'`` and ``CAST(250 AS DOUBLE)`` all
-    # compare like the bare literal in DuckDB; only the literal carries meaning.
-    inner = node.this if isinstance(node, exp.Cast) else None
-    if isinstance(inner, exp.Neg) and isinstance(inner.this, exp.Literal):
-        # ``cast(-1.0 as DOUBLE)`` is Cast(Neg(Literal)); a replaced node's children are not
-        # revisited, so trim here to match the bare ``-1.0``.
-        return exp.Neg(this=_trim_number(inner.this))
-    if isinstance(inner, exp.Literal):
-        node = inner
-    return _trim_number(node) if isinstance(node, exp.Literal) else node
+    if type(node) is not exp.Cast:
+        return _trim_number(node) if isinstance(node, exp.Literal) else node
+    inner = node.this
+    literal = inner.this if isinstance(inner, exp.Neg) else inner
+    if not isinstance(literal, exp.Literal):
+        return node
+    target = node.to.this.value
+    if literal.is_string:
+        if target in {"DATE", "TIMESTAMPNTZ", "TIMESTAMP"} and len(literal.this) == 10:
+            with contextlib.suppress(ValueError):
+                if date.fromisoformat(literal.this).isoformat() == literal.this:
+                    return literal
+        return node
+    value = Decimal(("-" if isinstance(inner, exp.Neg) else "") + literal.this)
+    bits = {"TINYINT": 8, "SMALLINT": 16, "INT": 32, "BIGINT": 64}.get(target)
+    if bits:
+        bound = 1 << (bits - 1)
+        if value != value.to_integral_value() or not -bound <= value < bound:
+            return node
+    elif target != "DOUBLE" or Decimal.from_float(float(value)) != value:
+        return node
+    trimmed = _trim_number(literal)
+    return exp.Neg(this=trimmed) if isinstance(inner, exp.Neg) else trimmed
 
 
 def parse_where(where: str) -> exp.Expression:
-    """DuckDB-dialect AST of *where* with literal casts stripped. Raises on bad SQL."""
+    """DuckDB-dialect AST of *where* with value-preserving literal casts stripped. Raises on bad SQL."""
     return sqlglot.parse_one(where, read=DIALECT).transform(_strip_literal_casts)
 
 
@@ -45,14 +60,20 @@ def normalize_where(where: str, dnf: bool = False) -> str:
     """Return a canonical SQL form of *where*, or the stripped original on failure.
 
     Empty / whitespace-only clauses become ``""``. Parsed as DuckDB, so identifiers
-    are case-insensitive (``Pipeline_Distance`` ≡ ``"pipeline_distance"``) and literal casts
+    are case-insensitive (``Pipeline_Distance`` ≡ ``"pipeline_distance"``) and supported value-preserving literal casts
     are dropped (``cast(2 as SMALLINT)`` ≡ ``2``, ``timestamp '…'`` ≡ ``'…'``).
     """
     where = where.strip()
     if not where:
         return ""
     with contextlib.suppress(Exception):
-        parsed = optimize(parse_where(where), dialect=DIALECT)
+        parsed = parse_where(where)
+        # The optimizer can discard precision-changing casts. Keep their original SQL.
+        if any(
+            isinstance(c.this.unnest(), (exp.Literal, exp.Neg)) for c in parsed.find_all(exp.Cast)
+        ):
+            return where
+        parsed = optimize(parsed, dialect=DIALECT)
         # Normalization can expand BETWEEN/OR after optimize's final sort.
         return simplify(normalize(parsed, dnf=dnf)).sql(dialect=DIALECT)
     return where

@@ -384,11 +384,12 @@ def generate(
             ignore_subtype=ignore_subtype,
             normalize=normalize,
         )
-        key = json.dumps(meta.model_dump(), sort_keys=True)
+        payload = meta.model_dump()
+        key = json.dumps(payload, sort_keys=True)
         if key in seen:
             continue
         seen.add(key)
-        records.append({"text": text, "meta": meta.model_dump()})
+        records.append({"text": text, "meta": payload})
     return records
 
 
