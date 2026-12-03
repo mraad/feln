@@ -6,6 +6,10 @@ each batch lands in ``<out>.batches/<input sha>-b<batch>/NNNNN.json``; rerun wit
 input and ``--batch`` to continue after a stop (other inputs or sizes start fresh).
 
     uv run python scripts/humanize.py FELN.json -o FELN.humanized.json
+
+A ``--host`` ending in ``/v1`` talks to an OpenAI-compatible server instead (vLLM on a
+GPU box); pass the served model name with ``--model`` and ``--workers N`` to keep N
+batches in flight.
 """
 
 from __future__ import annotations
@@ -19,6 +23,7 @@ import re
 import sys
 import time
 import urllib.request
+from concurrent.futures import ThreadPoolExecutor
 
 PROMPT = """You rewrite machine-generated GIS query sentences into natural requests a human analyst would type.
 Each input has "layers": the first layer is what the query returns; later layers are the related layers
@@ -76,21 +81,38 @@ def finished(bfile: pathlib.Path) -> bool:
 
 
 def call(model: str, host: str, batch: list[dict], timeout: int) -> dict[int, str]:
-    body = {
-        "model": model,
-        "prompt": PROMPT + json.dumps(batch, ensure_ascii=False),
-        "stream": False,
-        "format": SCHEMA,
-        "think": False,
-        "options": {"temperature": 0.7, "num_ctx": 16384},
-    }
+    """Ollama ``/api/generate``, or an OpenAI-compatible server (vLLM) when *host* ends in /v1."""
+    prompt = PROMPT + json.dumps(batch, ensure_ascii=False)
+    if host.rstrip("/").endswith("/v1"):
+        url = host.rstrip("/") + "/chat/completions"
+        body = {
+            "model": model,
+            "messages": [{"role": "user", "content": prompt}],
+            "temperature": 0.7,
+            "max_tokens": 8192,
+            "response_format": {
+                "type": "json_schema",
+                "json_schema": {"name": "items", "schema": SCHEMA},
+            },
+            "chat_template_kwargs": {"enable_thinking": False},
+        }
+    else:
+        url = f"{host}/api/generate"
+        body = {
+            "model": model,
+            "prompt": prompt,
+            "stream": False,
+            "format": SCHEMA,
+            "think": False,
+            "options": {"temperature": 0.7, "num_ctx": 16384},
+        }
     req = urllib.request.Request(
-        f"{host}/api/generate",
-        data=json.dumps(body).encode(),
-        headers={"Content-Type": "application/json"},
+        url, data=json.dumps(body).encode(), headers={"Content-Type": "application/json"}
     )
     with urllib.request.urlopen(req, timeout=timeout) as resp:
-        items = json.loads(json.load(resp)["response"])["items"]
+        out = json.load(resp)
+    text = out["choices"][0]["message"]["content"] if "choices" in out else out["response"]
+    items = json.loads(text)["items"]
     return {int(it["id"]): it["text"].strip() for it in items}
 
 
@@ -105,6 +127,9 @@ def main() -> int:
     ap.add_argument("--batch", type=int, default=50)
     ap.add_argument("--retries", type=int, default=2)
     ap.add_argument("--timeout", type=int, default=900)
+    ap.add_argument(
+        "--workers", type=int, default=1, help="batches in flight at once (server slots)"
+    )
     a = ap.parse_args()
 
     rows = load(a.src)
@@ -112,16 +137,18 @@ def main() -> int:
     bdir = a.out.with_suffix(a.out.suffix + ".batches") / f"{sha}-b{a.batch}"
     bdir.mkdir(parents=True, exist_ok=True)
     t0 = time.time()
-    for start in range(0, len(rows), a.batch):
+
+    def run(start: int) -> None:
         bfile = bdir / f"{start:05d}.json"
         if finished(bfile):
-            continue
+            return
         chunk = rows[start : start + a.batch]
         pending = {
             start + i: {"id": start + i, "layers": r["meta"]["layers"], "text": r["text"]}
             for i, r in enumerate(chunk)
         }
         done: dict[int, str] = {}
+        answered = False
         for attempt in range(a.retries + 1):
             if not pending:
                 break
@@ -130,11 +157,14 @@ def main() -> int:
             except Exception as e:  # noqa: BLE001 — network/JSON failure: retry the batch
                 print(f"batch {start}: attempt {attempt} failed: {e}", file=sys.stderr, flush=True)
                 continue
+            answered = True
             for i, src in list(pending.items()):
                 new = got.get(i, "")
                 if new and new != src["text"] and keeps_literals(src["text"], new):
                     done[i] = new
                     del pending[i]
+        if not answered:  # server never answered: no checkpoint, so a rerun retries this batch
+            raise RuntimeError(f"batch {start}: no answer from {a.host}")
         for i in pending:  # give up: keep the generator sentence, flag it
             done[i] = rows[i]["text"]
         tmp = bfile.with_suffix(".tmp")
@@ -147,6 +177,10 @@ def main() -> int:
             f"batch {start}: ok, kept {len(pending)} verbatim, {time.time() - t0:.0f}s elapsed",
             flush=True,
         )
+
+    # Batches are independent and each writes its own file, so they can run concurrently.
+    with ThreadPoolExecutor(a.workers) as pool:
+        list(pool.map(run, range(0, len(rows), a.batch)))
 
     kept = 0
     for start in range(0, len(rows), a.batch):

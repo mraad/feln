@@ -171,8 +171,22 @@ uv run python scripts/humanize.py FELN.json -o FELN.json --model qwen3.8:27b-mlx
 ```
 
 Runs are resumable (batches in `FELN.json.batches/`). A paraphrase that drops
-a number or quoted literal is retried, then kept verbatim and counted. Expect
-about 50 rows a minute on an M4 Max.
+a number or quoted literal is retried, then kept verbatim and counted. A batch
+the server never answers writes no checkpoint, so a rerun retries it. Expect
+about 50 rows a minute on an M4 Max; parallel batches do not help there.
+
+On your own GPU machines, serve the same model with vLLM (for example
+`nvidia/Qwen3.8-27B-NVFP4-QAD`) and point `--host` at its OpenAI-compatible
+`/v1` endpoint. vLLM batches concurrent requests, so keep several batches in
+flight:
+
+```bash
+uv run python scripts/humanize.py FELN.json -o FELN.json \
+  --host http://127.0.0.1:8010/v1 --model qwen3.8-27b --workers 16
+```
+
+One DGX Spark (GB10) gave 60–111 rows a minute at 16 workers; three in
+parallel, one catalog slice each, gave 182 rows a minute together.
 
 ## Goal
 
