@@ -143,7 +143,11 @@ minute, 3000 rows in roughly 55 minutes. The script keeps the generator
 sentence as `source_text`, passes `meta.layers` so subtype words resolve to
 the right layer, rejects a paraphrase that drops any number or quoted literal
 (numbers compared numerically, apostrophes in contractions ignored), retries,
-and falls back to the source sentence (counted as "kept verbatim"). Batches
+and falls back to the source sentence (counted as "kept verbatim"); a batch the
+server never answered raises instead, so it is retried on resume, never silently
+kept verbatim. The same model served by vLLM on the user's own GPU machines
+(`--host …/v1 --workers 16`) also counts as local; parallel batches help only
+there, not on Ollama/MLX (2026-12-03: 66 vs 68–71 rows/min). Batches
 land in `<out>.batches/` so a stopped run resumes; launch long runs with
 `nohup`. Back up the target `FELN.json` first
 (`FELN.pre-humanize-<YYYYMMDD-HHMMSS>.json.bak`, project convention).
