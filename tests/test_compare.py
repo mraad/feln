@@ -152,3 +152,10 @@ def test_cost_is_ordered_and_bounded() -> None:
     )
     # empty gold but rows returned: jaccard 0 counts
     assert FELNCompare.cost(gold, gold, set(), {1}) == pytest.approx(0.7)
+
+
+def test_exact_reordered_repeated_layers_receive_full_credit():
+    a = FELN(layers=["P", "S", "S"], where=["", "x=1", "x=2"], relations=["inside", "contains"])
+    b = FELN(layers=a.layers, where=["", "x=2", "x=1"], relations=["contains", "inside"])
+    assert a.same(b)
+    assert FELNCompare.structural(a, b) == FELNCompare.partial(a, b) == 1
