@@ -6,6 +6,7 @@ It sits on a [`layers-json`](https://github.com/mraad/layers-json) catalog
 
 Start with the examples below; [Goal](#goal) explains how structured queries
 make generation measurable and support different execution engines.
+New to the project? Read the [project description](docs/overview.md) first.
 
 ## Examples
 
@@ -218,6 +219,15 @@ Measure different aspects separately:
   predicates, and spatial relations with `FELNCompare.partial`; minimize
   `FELNCompare.cost`, optionally incorporating execution results.
 
+- **Proved verdict:** relate a prediction to its reference on *every*
+  database, not only the database that was executed. The verdict is `equiv`
+  (same result always), `subset` (no false positive), `superset` (no false
+  negative) or `unknown` (nothing proved; not an error). A checker gives the
+  verdict, and Lean 4 proves that the checker is correct. See
+  [Proved verdict with Lean](docs/lean-verdict.md).
+
+  <img src="docs/img/verdict-levels.svg" width="560" alt="Exact match implies the proved verdict, which implies execution match">
+
 This also supports evaluating a regression model that predicts a numeric
 parameter such as a distance: measure numeric error, then compare the resulting
 structured query and its selected features. Accuracy, precision, and recall
@@ -260,6 +270,20 @@ uv run --no-sync pytest -q            # --no-sync, or plain uv run puts the pin 
 commit — so use `uv run --no-sync` (or `.venv/bin/python`) while the override is
 in place, and a plain `uv sync` to drop it. When a layers-json change is needed
 for real, push it and bump the `rev` in `pyproject.toml`.
+
+### Optional: the Lean checker
+
+The proved verdict needs Lean 4. All other functions operate without it.
+
+```bash
+brew install elan-init
+cd lean && lake build && cd ..
+uv run python scripts/verdict.py predictions.jsonl
+```
+
+`scripts/predict.py` adds a `verdict` to each row and to the summary when the
+checker is built. [Proved verdict with Lean](docs/lean-verdict.md) gives the
+procedures, the query meaning, the checker rules, the theorems and the limits.
 
 ## CLI
 
@@ -376,6 +400,9 @@ Structural similarity and successful SQL parsing are not security checks.
 uv run pytest -q
 uv run ruff check . && uv run ruff format --check .
 ```
+
+`tests/test_verdict.py` skips its tests until the Lean checker is built
+(`cd lean && lake build`).
 
 Read-only smoke checks against NorthSea (1,000 records in each of five
 generation modes):

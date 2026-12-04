@@ -19,3 +19,6 @@ build/
 *.key
 *.p12
 *.pfx
+
+# Lean build output
+lean/.lake/

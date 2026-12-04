@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 300" font-family="Helvetica, Arial, sans-serif">
+  <rect width="760" height="300" fill="#ffffff"/>
+  <defs><marker id="b" markerWidth="10" markerHeight="8" refX="9" refY="4" orient="auto"><path d="M0,0 L10,4 L0,8 z" fill="#333"/></marker></defs>
+  <rect x="150" y="30" width="250" height="200" rx="10" fill="#fdf3dc" stroke="#c9972b" stroke-dasharray="6 4"/>
+  <rect x="420" y="30" width="200" height="200" rx="10" fill="#dff0e3" stroke="#2a7a3b" stroke-dasharray="6 4"/>
+  <text x="275" y="52" text-anchor="middle" font-size="13" font-weight="bold" fill="#8a6515">Python: trusted, tested</text>
+  <text x="520" y="52" text-anchor="middle" font-size="13" font-weight="bold" fill="#2a7a3b">Lean: proved</text>
+  <g stroke="#333" stroke-width="1.5" fill="#ffffff">
+    <rect x="15" y="100" width="115" height="70" rx="6"/>
+    <rect x="165" y="100" width="105" height="70" rx="6"/>
+    <rect x="290" y="100" width="95" height="70" rx="6"/>
+    <rect x="435" y="100" width="170" height="70" rx="6"/>
+    <rect x="630" y="100" width="122" height="70" rx="6"/>
+    <line x1="131" y1="135" x2="163" y2="135" marker-end="url(#b)"/>
+    <line x1="271" y1="135" x2="288" y2="135" marker-end="url(#b)"/>
+    <line x1="386" y1="135" x2="433" y2="135" marker-end="url(#b)"/>
+    <line x1="606" y1="135" x2="628" y2="135" marker-end="url(#b)"/>
+  </g>
+  <g text-anchor="middle" fill="#111" font-size="12.5">
+    <text x="72" y="128" font-weight="bold">Pair</text><text x="72" y="146">reference FELN</text><text x="72" y="162">prediction FELN</text>
+    <text x="217" y="124" font-weight="bold">Exporter</text><text x="217" y="142">scripts/</text><text x="217" y="158">verdict.py</text>
+    <text x="337" y="128" font-weight="bold">Input</text><text x="337" y="146">one JSON</text><text x="337" y="162">line per pair</text>
+    <text x="520" y="124" font-weight="bold">Checker</text><text x="520" y="142">lean/ feln-verdict</text><text x="520" y="158">Query.sub, verdict</text>
+    <text x="691" y="128" font-weight="bold">Verdict</text><text x="691" y="146">equiv, subset,</text><text x="691" y="162">superset, unknown</text>
+    <text x="275" y="200" font-size="12">sqlglot parse, unit table,</text><text x="275" y="216" font-size="12">integer scale</text>
+    <text x="520" y="200" font-size="12">verdict_equiv, verdict_subset,</text><text x="520" y="216" font-size="12">verdict_superset</text>
+    <text x="380" y="262" font-size="13" fill="#444">The proof covers the checker. The proof does not cover the exporter.</text>
+    <text x="380" y="282" font-size="13" fill="#444">scripts/predict.py calls the exporter and adds the verdict to each row.</text>
+  </g>
+</svg>

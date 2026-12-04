@@ -11,6 +11,8 @@ import sqlglot
 from sqlglot import exp
 from sqlglot.optimizer import optimize
 from sqlglot.optimizer.normalize import normalize
+from sqlglot.optimizer.normalize_identifiers import normalize_identifiers
+from sqlglot.optimizer.qualify_columns import quote_identifiers
 from sqlglot.optimizer.simplify import simplify
 
 DIALECT = "duckdb"
@@ -68,11 +70,13 @@ def normalize_where(where: str, dnf: bool = False) -> str:
         return ""
     with contextlib.suppress(Exception):
         parsed = parse_where(where)
-        # The optimizer can discard precision-changing casts. Keep their original SQL.
+        # The optimizer can discard precision-changing casts, so it is skipped for them.
+        # Identifiers still fold, or a column's case would decide the comparison.
         if any(
             isinstance(c.this.unnest(), (exp.Literal, exp.Neg)) for c in parsed.find_all(exp.Cast)
         ):
-            return where
+            parsed = normalize_identifiers(parsed, dialect=DIALECT)
+            return quote_identifiers(parsed, dialect=DIALECT).sql(dialect=DIALECT)
         parsed = optimize(parsed, dialect=DIALECT)
         # Normalization can expand BETWEEN/OR after optimize's final sort.
         return simplify(normalize(parsed, dnf=dnf)).sql(dialect=DIALECT)

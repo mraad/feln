@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 250" font-family="Helvetica, Arial, sans-serif">
+  <rect width="760" height="250" fill="#ffffff"/>
+  <g fill="none" stroke="#999"><rect x="8" y="10" width="142" height="200" rx="8"/><rect x="158" y="10" width="142" height="200" rx="8"/><rect x="308" y="10" width="142" height="200" rx="8"/><rect x="458" y="10" width="142" height="200" rx="8"/><rect x="608" y="10" width="144" height="200" rx="8"/></g>
+  <g text-anchor="middle" font-size="13.5" font-weight="bold" fill="#111">
+    <text x="79" y="34">intersects</text><text x="229" y="34">within</text><text x="379" y="34">contains</text><text x="529" y="34">withinDistance</text><text x="680" y="34">notWithinDistance</text>
+  </g>
+  <!-- intersects: primary line crosses secondary polygon -->
+  <rect x="50" y="75" width="60" height="55" fill="#cfe3f7" stroke="#1f5fa8" stroke-width="2"/>
+  <line x1="25" y1="140" x2="130" y2="65" stroke="#2a7a3b" stroke-width="4"/>
+  <!-- within: primary point in secondary polygon -->
+  <rect x="190" y="65" width="80" height="75" fill="#cfe3f7" stroke="#1f5fa8" stroke-width="2"/>
+  <circle cx="232" cy="102" r="7" fill="#2a7a3b"/>
+  <!-- contains: primary polygon holds secondary point -->
+  <rect x="340" y="65" width="80" height="75" fill="#dff0e3" stroke="#2a7a3b" stroke-width="3"/>
+  <circle cx="382" cy="102" r="6" fill="#1f5fa8"/>
+  <!-- withinDistance -->
+  <circle cx="505" cy="105" r="42" fill="none" stroke="#2a7a3b" stroke-dasharray="5 4" stroke-width="1.5"/>
+  <circle cx="505" cy="105" r="7" fill="#2a7a3b"/>
+  <line x1="530" y1="60" x2="530" y2="150" stroke="#1f5fa8" stroke-width="4"/>
+  <!-- notWithinDistance -->
+  <circle cx="655" cy="105" r="36" fill="none" stroke="#2a7a3b" stroke-dasharray="5 4" stroke-width="1.5"/>
+  <circle cx="655" cy="105" r="7" fill="#2a7a3b"/>
+  <line x1="728" y1="60" x2="728" y2="150" stroke="#1f5fa8" stroke-width="4"/>
+  <g text-anchor="middle" font-size="12" fill="#111">
+    <text x="79" y="168">primary touches or</text><text x="79" y="184">crosses secondary</text>
+    <text x="229" y="168">primary is inside</text><text x="229" y="184">secondary</text>
+    <text x="379" y="168">secondary is inside</text><text x="379" y="184">primary</text>
+    <text x="529" y="168">one secondary at</text><text x="529" y="184">distance ≤ d</text>
+    <text x="680" y="168">no secondary at</text><text x="680" y="184">distance ≤ d</text>
+    <text x="79" y="200" fill="#666" font-size="11">ST_Intersects</text><text x="229" y="200" fill="#666" font-size="11">ST_Within</text><text x="379" y="200" fill="#666" font-size="11">ST_Contains</text><text x="529" y="200" fill="#666" font-size="11">ST_DWithin</text><text x="680" y="200" fill="#666" font-size="11">NOT EXISTS ST_DWithin</text>
+  </g>
+  <g font-size="12">
+    <text x="200" y="236" fill="#2a7a3b">green = primary feature (returned)</text>
+    <text x="420" y="236" fill="#1f5fa8">blue = secondary feature (filter only)</text>
+  </g>
+</svg>

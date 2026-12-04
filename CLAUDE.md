@@ -82,11 +82,44 @@ and `cast(2 as SMALLINT)`, `timestamp '…'`, `CAST(250 AS DOUBLE)` all compare
 as the bare literal. Without this every quoted or cast column from a compiler
 (`"Pipeline_Distance" < CAST(250 AS DOUBLE)`) scored 0 against `Pipeline_Distance <
 250`. String literals stay case-sensitive, as in DuckDB.
+A cast that changes the value (`cast(545.628 as DOUBLE)`) is kept and the
+optimizer is skipped for that WHERE, but identifiers are still folded: before
+2026-12-04 that branch returned the raw string and column case decided the match.
 
 Normalization caches at most 4,096 immutable strings; do not cache mutable ASTs.
 Keep the final simplification after normalization: expanding ORs of BETWEEN
 ranges can otherwise leave conjuncts in a different order on the second pass.
 Graded literal comparison must retain unary minus (`x > -5` is not `x > 5`).
+
+## Verdict (Lean)
+
+`lean/` is a Lean 4 project with no dependencies (toolchain pinned in
+`lean/lean-toolchain`; `brew install elan-init`, then `cd lean && lake build`).
+`Feln/Semantics.lean` is the meaning of a FELN on any database, read off
+`sql.py`: change how SQL treats a relation and the semantics must change with
+it. `Feln/Verdict.lean` holds the checker and `verdict_equiv` /
+`verdict_subset` / `verdict_superset`; keep it free of `sorry` and new axioms
+(`#print axioms` shows only `propext`, `Classical.choice`, `Quot.sound`).
+
+What Lean proves is the checker. What it does not prove is
+`scripts/verdict.py`, which turns SQL text into checker input and is trusted:
+sqlglot's parse, `normalize_where` for the text of opaque tests, the unit
+table, literals taken at their decimal value (a `DOUBLE` cast is not rounded),
+and one integer scale per pair. AND/OR are split only outside `NOT`, because
+TRUE-ness under SQL NULL composes through AND/OR but not through NOT. Only
+numeric `<, <=, >, >=` and `BETWEEN` are compared by value; every other test
+matches by normalized text. `Main.lean` derives its JSON reader from the
+types in `Syntax.lean`, so renaming a constructor or field there changes the
+wire format `verdict.py` must write. `tests/test_verdict.py` skips when the
+binary is not built.
+
+`unknown` means nothing was proved. Never count it as an error or as a miss.
+
+`docs/lean-verdict.md` is the full description (rules, theorems, wire format,
+limits). It is written in Simplified Technical English: one meaning per term
+(reference, prediction, checker, exporter, verdict), one action per step. A
+change to a checker rule, an exporter rule or the wire format must change that
+document in the same commit. Its diagrams are hand-written SVG in `docs/img/`.
 
 ## SQL
 

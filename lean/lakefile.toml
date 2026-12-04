@@ -1,0 +1,9 @@
+name = "feln"
+defaultTargets = ["feln-verdict"]
+
+[[lean_lib]]
+name = "Feln"
+
+[[lean_exe]]
+name = "feln-verdict"
+root = "Main"

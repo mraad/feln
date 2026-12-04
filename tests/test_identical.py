@@ -71,7 +71,7 @@ def test_exponent_is_not_trimmed() -> None:
 @pytest.mark.parametrize(
     ("expression", "bare"),
     [
-        ("CAST(1.9 AS INTEGER)", "1.9"),
+        ("CAST(1.9 AS INT)", "1.9"),  # DuckDB spells INTEGER as INT
         ("CAST(128 AS TINYINT)", "128"),
         ("CAST(9007199254740993 AS DOUBLE)", "9007199254740993"),
         ("CAST('2020-01-02 03:04:05' AS DATE)", "'2020-01-02 03:04:05'"),
@@ -79,5 +79,17 @@ def test_exponent_is_not_trimmed() -> None:
 )
 def test_value_changing_cast_is_preserved(expression, bare):
     where = f"x = {expression}"
-    assert normalize_where(where) == where
+    assert normalize_where(where) == f'"x" = {expression}'  # cast kept, column folded
     assert not identical(where, f"x = {bare}")
+
+
+def test_kept_cast_does_not_make_columns_case_sensitive() -> None:
+    # 545.628 is not a double, so the cast stays; the column name must still fold.
+    assert identical(
+        "Pipeline_Distance >= cast(545.628 as DOUBLE PRECISION)",
+        '"pipeline_distance" >= CAST(545.628 AS DOUBLE)',
+    )
+    assert not identical("d >= cast(545.628 as DOUBLE)", "d >= cast(545.629 as DOUBLE)")
+    assert not identical(
+        "name = 'A' AND d > cast(0.1 as DOUBLE)", "name = 'a' AND d > cast(0.1 as DOUBLE)"
+    )
