@@ -115,6 +115,12 @@ binary is not built.
 
 `unknown` means nothing was proved. Never count it as an error or as a miss.
 
+`docs/lean-verdict.md` is the full description (rules, theorems, wire format,
+limits). It is written in Simplified Technical English: one meaning per term
+(reference, prediction, checker, exporter, verdict), one action per step. A
+change to a checker rule, an exporter rule or the wire format must change that
+document in the same commit. Its diagrams are hand-written SVG in `docs/img/`.
+
 ## SQL
 
 `FELNToDuckDB` is the only dialect. No-op relations (`kind == "none"`) skip

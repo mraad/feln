@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 360" font-family="Helvetica, Arial, sans-serif">
+  <rect width="760" height="360" fill="#ffffff"/>
+  <defs><marker id="a" markerWidth="10" markerHeight="8" refX="9" refY="4" orient="auto"><path d="M0,0 L10,4 L0,8 z" fill="#333"/></marker></defs>
+  <g stroke="#333" stroke-width="1.5">
+    <rect x="15" y="140" width="130" height="80" rx="8" fill="#fdf3dc"/>
+    <rect x="215" y="20" width="200" height="60" rx="8" fill="#eef2f7"/>
+    <rect x="215" y="105" width="200" height="60" rx="8" fill="#eef2f7"/>
+    <rect x="215" y="190" width="200" height="60" rx="8" fill="#eef2f7"/>
+    <rect x="215" y="275" width="200" height="60" rx="8" fill="#dff0e3"/>
+    <rect x="490" y="20" width="255" height="60" rx="8" fill="#ffffff"/>
+    <rect x="490" y="105" width="255" height="60" rx="8" fill="#ffffff"/>
+    <rect x="490" y="190" width="255" height="60" rx="8" fill="#ffffff"/>
+    <rect x="490" y="275" width="255" height="60" rx="8" fill="#ffffff"/>
+    <line x1="146" y1="165" x2="213" y2="55" marker-end="url(#a)"/>
+    <line x1="146" y1="175" x2="213" y2="135" marker-end="url(#a)"/>
+    <line x1="416" y1="50" x2="488" y2="50" marker-end="url(#a)"/>
+    <line x1="416" y1="135" x2="488" y2="135" marker-end="url(#a)"/>
+    <line x1="416" y1="220" x2="488" y2="220" marker-end="url(#a)"/>
+    <line x1="416" y1="305" x2="488" y2="305" marker-end="url(#a)"/>
+  </g>
+  <g text-anchor="middle" fill="#111" font-size="13">
+    <text x="80" y="170" font-weight="bold" font-size="15">Layers.json</text><text x="80" y="190">catalog</text><text x="80" y="207" font-size="11.5">layers, columns, codes</text>
+    <text x="315" y="45" font-weight="bold" font-size="15">generate.py</text><text x="315" y="65">grammar sampler</text>
+    <text x="315" y="130" font-weight="bold" font-size="15">sql.py</text><text x="315" y="150">DuckDB compiler</text>
+    <text x="315" y="215" font-weight="bold" font-size="15">compare.py</text><text x="315" y="235">scores for two FELN queries</text>
+    <text x="315" y="300" font-weight="bold" font-size="15">lean/ + scripts/verdict.py</text><text x="315" y="320">proved verdict (optional)</text>
+    <text x="617" y="45" font-weight="bold">{text, meta} lines</text><text x="617" y="65">training and test data</text>
+    <text x="617" y="130" font-weight="bold">SQL text</text><text x="617" y="150">for your DuckDB database</text>
+    <text x="617" y="215" font-weight="bold">structural, partial, cost</text><text x="617" y="235">numbers from 0 to 1</text>
+    <text x="617" y="300" font-weight="bold">equiv, subset, superset, unknown</text><text x="617" y="320">true on every database</text>
+  </g>
+  <g font-size="12" fill="#444" text-anchor="middle">
+    <text x="80" y="250">model.py: FELN, Relation</text><text x="80" y="266">identical.py: WHERE identity</text><text x="80" y="282">sanitize.py: WHERE guard</text><text x="80" y="298">units.py: metres</text>
+    <text x="80" y="318" font-style="italic">used by all modules</text>
+  </g>
+</svg>

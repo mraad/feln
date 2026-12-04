@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 210" font-family="Helvetica, Arial, sans-serif">
+  <rect width="760" height="210" fill="#ffffff"/>
+  <g stroke="#333" stroke-width="1.5">
+    <line x1="60" y1="150" x2="720" y2="150"/>
+    <line x1="200" y1="143" x2="200" y2="157"/><line x1="330" y1="143" x2="330" y2="157"/><line x1="460" y1="143" x2="460" y2="157"/><line x1="590" y1="143" x2="590" y2="157"/>
+  </g>
+  <g text-anchor="middle" font-size="12.5" fill="#111">
+    <text x="200" y="176">100</text><text x="330" y="176">100.5</text><text x="460" y="176">101</text><text x="590" y="176">101.5</text>
+    <text x="700" y="176">depth</text>
+  </g>
+  <line x1="200" y1="60" x2="720" y2="60" stroke="#1f5fa8" stroke-width="8"/>
+  <circle cx="200" cy="60" r="7" fill="#ffffff" stroke="#1f5fa8" stroke-width="2.5"/>
+  <line x1="330" y1="105" x2="720" y2="105" stroke="#c0392b" stroke-width="8"/>
+  <circle cx="330" cy="105" r="7" fill="#c0392b" stroke="#c0392b" stroke-width="2.5"/>
+  <g font-size="13" fill="#111">
+    <text x="60" y="48" fill="#1f5fa8" font-weight="bold">reference: depth &gt; 100</text>
+    <text x="60" y="93" fill="#c0392b" font-weight="bold">prediction: depth &gt;= 100.5</text>
+    <text x="60" y="200" fill="#444">Each row that passes the prediction filter also passes the reference filter. Verdict: subset.</text>
+  </g>
+</svg>

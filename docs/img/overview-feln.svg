@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 300" font-family="Helvetica, Arial, sans-serif">
+  <rect width="760" height="300" fill="#ffffff"/>
+  <g font-size="13" fill="#111">
+    <text x="20" y="28" font-size="14" fill="#444">"Find active wells inside County A and within 2 kilometers of a gas pipeline."</text>
+    <text x="20" y="92" font-weight="bold" font-family="Menlo, monospace">layers</text>
+    <text x="20" y="152" font-weight="bold" font-family="Menlo, monospace">where</text>
+    <text x="20" y="212" font-weight="bold" font-family="Menlo, monospace">relations</text>
+  </g>
+  <g text-anchor="middle" font-size="12.5" fill="#444">
+    <text x="215" y="56">index 0, primary layer</text><text x="425" y="56">index 1, secondary layer</text><text x="635" y="56">index 2, secondary layer</text>
+  </g>
+  <g stroke="#333" stroke-width="1.5">
+    <rect x="120" y="68" width="190" height="40" rx="6" fill="#dff0e3" stroke-width="2.5"/>
+    <rect x="330" y="68" width="190" height="40" rx="6" fill="#eef2f7"/>
+    <rect x="540" y="68" width="190" height="40" rx="6" fill="#eef2f7"/>
+    <rect x="120" y="128" width="190" height="40" rx="6" fill="#ffffff"/>
+    <rect x="330" y="128" width="190" height="40" rx="6" fill="#ffffff"/>
+    <rect x="540" y="128" width="190" height="40" rx="6" fill="#ffffff"/>
+    <rect x="330" y="188" width="190" height="40" rx="6" fill="#fdf3dc"/>
+    <rect x="540" y="188" width="190" height="40" rx="6" fill="#fdf3dc"/>
+    <rect x="120" y="188" width="190" height="40" rx="6" fill="none" stroke="#bbb" stroke-dasharray="5 4"/>
+  </g>
+  <g text-anchor="middle" font-size="13" fill="#111" font-family="Menlo, monospace">
+    <text x="215" y="93">"Wells"</text><text x="425" y="93">"Counties"</text><text x="635" y="93">"Pipelines"</text>
+    <text x="215" y="153">"STATUS = 1"</text><text x="425" y="153" font-size="12">"NAME = 'County A'"</text><text x="635" y="153">"MEDIUM = 'GAS'"</text>
+    <text x="425" y="213">"within"</text><text x="635" y="213" font-size="10.5">"withinDistance 2 kilometers"</text>
+  </g>
+  <text x="215" y="213" text-anchor="middle" font-size="12" fill="#888">no relation for the primary layer</text>
+  <g font-size="13" fill="#444">
+    <text x="20" y="258">The query returns features of the primary layer only.</text>
+    <text x="20" y="280">Each relation goes from the primary layer to one secondary layer. Relations do not make a chain.</text>
+  </g>
+</svg>
