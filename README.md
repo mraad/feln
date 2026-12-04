@@ -224,7 +224,10 @@ Measure different aspects separately:
   (same result always), `subset` (no false positive), `superset` (no false
   negative) or `unknown` (nothing proved; not an error). A checker gives the
   verdict, and Lean 4 proves that the checker is correct. See
-  [Proved verdict with Lean](docs/lean-verdict.md).
+  [Proved verdict with Lean](docs/lean-verdict.md). For a short introduction
+  with live examples, read the
+  [proved verdict explainer](https://claude.ai/artifact/VzRpojFHehxwCTJXGPgPjc).
+  You do not need to know Lean to read it.
 
   <img src="docs/img/verdict-levels.svg" width="560" alt="Exact match implies the proved verdict, which implies execution match">
 
