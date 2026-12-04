@@ -218,6 +218,18 @@ Measure different aspects separately:
   predicates, and spatial relations with `FELNCompare.partial`; minimize
   `FELNCompare.cost`, optionally incorporating execution results.
 
+- **Proved verdict:** `scripts/verdict.py` relates a prediction to its
+  reference on *every* database, not only the one that was executed: `equiv`
+  (same result always), `subset` (never a false positive, so precision 1
+  wherever it is defined), `superset` (never a false negative, recall 1), or
+  `unknown` (nothing proved). The checker and its soundness proof are in
+  `lean/` (Lean 4, no external libraries): `cd lean && lake build`, then
+  `uv run python scripts/verdict.py predictions.jsonl`. It sits between the
+  two measurements above: exact match rejects right answers written
+  differently, and an execution match can be a coincidence of the data.
+  `unknown` is not "wrong"; most genuinely different queries are neither
+  subset nor superset.
+
 This also supports evaluating a regression model that predicts a numeric
 parameter such as a distance: measure numeric error, then compare the resulting
 structured query and its selected features. Accuracy, precision, and recall

@@ -1,7 +1,8 @@
 """Have an OpenAI-compatible model (e.g. vLLM) turn FELN ``text`` into ``meta`` and score it against the reference.
 
 The model sees the FELN rules, the catalog (Layers.json) and three worked examples drawn from outside the sample,
-and answers through a JSON schema. Scores are feln's own: exact match (``FELN.same``) and ``FELNCompare.partial``.
+and answers through a JSON schema. Scores are feln's own: exact match (``FELN.same``) and ``FELNCompare.partial``,
+plus the proved verdict of ``scripts/verdict.py`` when ``lean/`` is built.
 
     uv run python scripts/predict.py FELN.json Layers.json --base-url http://127.0.0.1:8000/v1 \\
         --model Qwen/Qwen3-Coder-Next-FP8 -n 300 -o predictions.jsonl
@@ -22,6 +23,11 @@ from concurrent.futures import ThreadPoolExecutor
 from feln import FELN, FELNCompare
 from feln.identical import identical
 from feln.model import parse_relation
+
+try:
+    from scripts.verdict import BINARY, verdicts
+except ImportError:  # run as a script: scripts/ itself is on the path
+    from verdict import BINARY, verdicts
 
 RULES = """You translate a GIS request into FELN (Find Existing Location with N layers), a JSON object:
 - "layers": layer names from the catalog, the layer whose features are returned FIRST, then each related layer.
@@ -204,6 +210,14 @@ def main() -> int:
             if k % 25 == 0:
                 print(f"{k}/{len(picked)}", file=sys.stderr)
 
+    if BINARY.exists():
+        pairs = [(r["gold"], r["pred"]) for r in results]
+        for result, verdict in zip(results, verdicts(pairs), strict=True):
+            result["verdict"] = verdict
+        args.out.write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in results))
+    else:
+        print("no proved verdicts: run `lake build` in lean/", file=sys.stderr)
+
     report = summary(results)
     args.out.with_suffix(".summary.json").write_text(json.dumps(report, indent=2))
     print(json.dumps(report, indent=2))
@@ -233,6 +247,8 @@ def summary(results: list[dict]) -> dict:
                 "layers_ok": rate(items, "layers_ok"),
                 "where0_ok": rate(items, "where0_ok"),
                 "relations_ok": rate(items, "relations_ok"),
+                # proved on every database; "unknown" is not a miss (scripts/verdict.py)
+                "verdict": dict(collections.Counter(r["verdict"] for r in items if "verdict" in r)),
             }
             for name, items in groups.items()
         },
