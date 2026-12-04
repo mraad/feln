@@ -545,7 +545,9 @@ For the pair of section 8.3, exact match is false and the verdict is
 
 A program gives the verdict. Lean 4, a proof assistant, proves that each
 verdict of this program is correct. See
-[Proved verdict with Lean](lean-verdict.md).
+[Proved verdict with Lean](lean-verdict.md). The
+[proved verdict explainer](https://claude.ai/artifact/VzRpojFHehxwCTJXGPgPjc)
+shows the verdicts with live examples. It does not use Lean terms.
 
 ## 10. Use the library
 

@@ -4,6 +4,11 @@ This document describes the proved verdict. The proved verdict compares a
 prediction with its reference on every possible database. A checker gives the
 verdict. Lean 4 proves that the checker is correct.
 
+Read the [proved verdict explainer](https://claude.ai/artifact/VzRpojFHehxwCTJXGPgPjc)
+first if you do not know Lean. The explainer is a public web page. It shows
+eight example predictions and their verdicts. This document gives the full
+rules.
+
 ## Contents
 
 1. [Terms](#1-terms)

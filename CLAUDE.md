@@ -120,6 +120,9 @@ limits). It is written in Simplified Technical English: one meaning per term
 (reference, prediction, checker, exporter, verdict), one action per step. A
 change to a checker rule, an exporter rule or the wire format must change that
 document in the same commit. Its diagrams are hand-written SVG in `docs/img/`.
+The public explainer page (https://claude.ai/artifact/VzRpojFHehxwCTJXGPgPjc,
+linked from README, overview and lean-verdict) repeats the eight example
+verdicts of `tests/test_verdict.py`; if a verdict there changes, republish it.
 
 ## SQL
 
