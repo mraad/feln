@@ -385,15 +385,25 @@ parsed relations, secondaries sorted), for callers that embed or deduplicate que
 
 ## Security
 
-FELN generates SQL; it does not execute it or provide a SQL sandbox. Treat
-catalog metadata, WHERE expressions, and compiler options as trusted inputs.
-The WHERE guard rejects some unsafe syntax, but it does not prevent subqueries
-or database functions that read files or access external resources. Geometry,
-output-alias, and CRS options must not come directly from untrusted users.
+FELN generates SQL; it does not execute it or provide a SQL sandbox.
+
+The compiler passes every WHERE through `sanitize_where_clause`, an allowlist
+over the DuckDB syntax tree: comparisons, AND/OR/NOT, LIKE/ILIKE, IN, BETWEEN,
+IS [NOT] NULL, literals with casts, and unqualified columns. Anything else is
+rejected, including function calls (so no `read_csv` or other file and network
+access), subqueries, `;`, comments, and trailing `LIMIT`/`UNION`. Table, object
+ID and geometry names must be plain identifiers (`[A-Za-z_][A-Za-z0-9_]*`).
+
+The guard does not check that a column exists, or that the caller may read it:
+the compiler does not pass a column list, so any column of an allowed table can
+appear in a filter. Call `sanitize_where_clause(where, columns=...)` yourself to
+pin column names. Table names come from the catalog, so treat `Layers.json` as
+trusted input.
 
 Before executing model-generated or user-supplied queries, enforce the
-application's allowed tables, columns, and operations, and isolate the database
-process with restricted filesystem/network access and resource limits. See
+application's allowed tables and columns, and isolate the database process
+with restricted filesystem/network access and resource limits: a valid query
+can still run a large spatial join. See
 [DuckDB's security guidance](https://duckdb.org/docs/current/operations_manual/securing_duckdb/overview).
 Structural similarity and successful SQL parsing are not security checks.
 
