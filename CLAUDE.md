@@ -132,7 +132,16 @@ the spatial join; a no-op plus a non-empty secondary WHERE is an error
 never `NOT ST_DWithin` inside an inner join. Distances go through
 `feln.units.to_meters`; an unknown unit raises (it used to be read as meters,
 so `3 nmi` became 3 m). `parse_relation` rejects negative, NaN and infinite
-distances. `sanitize_where_clause` is an AST allowlist (comparisons, AND/OR/NOT,
+distances. Geometry is EPSG:4326 degrees (the layers-json export contract,
+`sp_ref` says 4326), so `_dwithin` emits a constant-radius `ST_DWithin` prefilter
+in degrees (a per-row radius drops the R-tree spatial join to a nested loop) and
+an equirectangular test scaled at the primary's latitude. `ST_ShortestLine` +
+haversine was tried and lost about 10% of true matches at 60°N (wrong nearest
+points in raw degrees). Use no session `SET` (callers run the string on their own
+connection; spheroid/`ST_Transform` need `geometry_always_xy`). `metric=True` keeps
+plain `ST_DWithin` for metric columns; feln-dsl's guard passes it for `geom_m`.
+Both parts must stay monotone in the distance (`dwithin_mono` in lean/).
+`sanitize_where_clause` is an AST allowlist (comparisons, AND/OR/NOT,
 LIKE/ILIKE, IN, BETWEEN, IS NULL, literal casts, unqualified columns), not a
 keyword blocklist: no functions, subqueries, or `LIMIT`/`ORDER BY` riding in a
 WHERE. Pass `columns` to also pin column names; feln-dsl's guard does. Every

@@ -20,7 +20,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-dev = ["ruff>=0.16", "pytest>=9"]
+dev = ["ruff>=0.16", "pytest>=9", "duckdb>=1.5"]  # duckdb: tests run the SQL
 
 [project.scripts]
 feln = "feln.cli:main"

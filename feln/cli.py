@@ -60,7 +60,7 @@ def cmd_generate(args: argparse.Namespace) -> int:
 def cmd_sql(args: argparse.Namespace) -> int:
     catalog = _load_catalog(args.layers_json)
     query = _load_feln(args.query)
-    print(feln_to_sql(query, catalog, st_as=args.st_as, geometry=args.geometry))
+    print(feln_to_sql(query, catalog, st_as=args.st_as, geometry=args.geometry, metric=args.metric))
     return 0
 
 
@@ -120,6 +120,11 @@ def build_parser() -> argparse.ArgumentParser:
         "--st-as", dest="st_as", default=None, choices=["WKB", "WKT", "Text", "GeoJSON"]
     )
     sql.add_argument("--geometry", default=None, help="geometry column (default: geometry)")
+    sql.add_argument(
+        "--metric",
+        action="store_true",
+        help="geometry is in metres (default: EPSG:4326 degrees, geodesic distance)",
+    )
     sql.set_defaults(func=cmd_sql)
 
     cmp_ = sub.add_parser("compare", help="structural similarity of two FELN JSON files")

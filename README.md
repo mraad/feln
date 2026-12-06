@@ -307,6 +307,15 @@ uv run feln compare a.json b.json
 {"text": "Show wells that are within 5 kilometers of pipelines", "meta": {"layers": ["Wells", "Pipelines"], "where": ["", ""], "relations": ["withinDistance 5 kilometers"]}}
 ```
 
+Geometry is EPSG:4326 longitude/latitude, as layers-json exports it, so distance
+relations are geodesic metres: a planar `ST_DWithin` prefilter in degrees (keeps the
+R-tree spatial join) and an exact test with longitude scaled by the cosine of the
+primary feature's latitude. If the geometry column is already metric (for example a
+UTM `geom_m`), pass `feln sql --geometry geom_m --metric` (`FELNToDuckDB(metric=True)`)
+for plain `ST_DWithin` in metres. Before 2026-12-06 metres were compared with degrees,
+so a distance of 5 km meant 5000 degrees and matched nearly everything; re-run any stored
+distance results.
+
 Pass `--sql` to add a DuckDB SQL string on each record. `--normalize` writes each
 WHERE in the canonical `normalize_where` form `identical()` compares by — quoted
 lower-case identifiers, sorted conjuncts, bare literals: `"content_type" = 2 AND
@@ -332,7 +341,7 @@ and “at most” generate `<=`, including equality at the boundary. “Under”
 “less than” generate strict `<`. Previously generated datasets using the old
 “no more than” → `<` mapping must be regenerated or audited; this fix does not
 rewrite existing files. Distance text uses “within” and “no more than”,
-represented by `withinDistance` (`ST_DWithin`, including the distance boundary).
+represented by `withinDistance` (a geodesic distance test, including the distance boundary).
 It no longer uses strict “less than” wording for that inclusive relation;
 regenerate or audit older distance examples as well. Seeded output may change.
 

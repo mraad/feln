@@ -108,3 +108,58 @@ def test_unknown_unit_raises() -> None:
 def test_st_as_rejects_bad_geometry_name() -> None:
     with pytest.raises(ValueError, match="Invalid SQL identifier"):
         FELNToDuckDB(geometry="g) FROM x --")([_layer("Wells")], [""], [], st_as="WKT")
+
+
+def test_distance_is_geodesic_by_default_and_planar_when_metric() -> None:
+    layers = [_layer("wells"), _layer("pipeline", "Polyline")]
+    rel = [Relation(kind="withinDistance", distance=5.0, unit="kilometers")]
+    geodesic = FELNToDuckDB()(layers, ["", ""], rel)
+    assert "ST_Affine(A.geometry, cos(radians(ST_Y(ST_Centroid(A.geometry))))" in geodesic
+    assert "<= 5000.0" in geodesic
+    metric = FELNToDuckDB(geometry="geom_m", metric=True)(layers, ["", ""], rel)
+    assert "ST_DWithin(A.geom_m, B.geom_m, 5000.0)" in metric
+    assert "ST_Affine" not in metric
+
+
+def _run(sql: str, line: str = "LINESTRING(11 59, 11 60.5)") -> set[int]:
+    duckdb = pytest.importorskip("duckdb")
+    con = duckdb.connect()
+    try:
+        con.execute("LOAD spatial")
+    except duckdb.Error:
+        pytest.skip("DuckDB spatial extension not installed")
+    # 60°N: one degree of longitude is about 55.6 km (haversine), one degree of latitude about 111 km.
+    con.execute(
+        "CREATE TABLE Wells AS SELECT * FROM (VALUES "
+        "(1, ST_Point(10, 60)), (2, ST_Point(10, 61.5))) t(OBJECTID, geometry)"
+    )
+    con.execute(f"CREATE TABLE Pipeline AS SELECT 1 AS OBJECTID, '{line}'::GEOMETRY AS geometry")
+    return {row[0] for row in con.execute(sql).fetchall()}
+
+
+@pytest.mark.parametrize(
+    ("relation", "expected"),
+    [
+        ("withinDistance 50 km", set()),
+        ("withinDistance 60 km", {1}),  # well 1: 55.6 km east of the line
+        ("withinDistance 120 km", {1}),  # well 2: 123.6 km from the line end (11, 60.5)
+        ("withinDistance 125 km", {1, 2}),
+        ("notWithinDistance 60 km", {2}),
+        ("notWithinDistance 50 km", {1, 2}),
+    ],
+)
+def test_geodesic_distance_on_degrees(relation: str, expected: set[int]) -> None:
+    catalog = Layers(layers=[_layer("Wells"), _layer("Pipeline", "Polyline")])
+    query = FELN(layers=["Wells", "Pipeline"], where=["", ""], relations=[relation])
+    assert _run(feln_to_sql(query, catalog)) == expected
+
+
+@pytest.mark.parametrize(("km", "expected"), [(56, {1}), (54, set())])
+def test_slanted_line_nearest_point_is_found_in_metric_space(km: int, expected: set[int]) -> None:
+    # Well 1 is 54.8 km from this line (dense geodesic sampling). The nearest point taken in raw
+    # degrees is 68.5 km away, so a haversine on ST_ShortestLine would miss it at 56 km.
+    catalog = Layers(layers=[_layer("Wells"), _layer("Pipeline", "Polyline")])
+    query = FELN(
+        layers=["Wells", "Pipeline"], where=["", ""], relations=[f"withinDistance {km} km"]
+    )
+    assert _run(feln_to_sql(query, catalog), "LINESTRING(10.3 59.2, 11.5 60.4)") == expected

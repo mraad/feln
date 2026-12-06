@@ -10,13 +10,26 @@ from .model import FELN, Relation, parse_relation
 from .sanitize import sanitize_identifier, sanitize_where_clause, table_ident
 from .units import to_meters
 
+# Shortest metres per planar degree below |lat| 85 (one degree of longitude at 85°). Dividing by it
+# gives a constant radius in degrees that never drops a true match there, and a constant radius keeps
+# DuckDB's R-tree spatial join; a per-row radius falls back to a nested loop.
+_M_PER_DEG_MIN = 111_320 * 0.0871557  # cos(85°)
+_M_PER_DEG = 111_194.93  # one degree of arc on the mean-radius sphere (6,371,008.8 m)
+
 
 class FELNToDuckDB:
-    """CTE chain: filtered L0..Ln, one join CTE per spatial relation, L0 rows in every J_i."""
+    """CTE chain: filtered L0..Ln, one join CTE per spatial relation, L0 rows in every J_i.
 
-    def __init__(self, objectid: str | None = None, geometry: str | None = None) -> None:
+    Geometry is EPSG:4326 longitude/latitude, the layers-json export contract, so distances are
+    geodesic. Pass ``metric=True`` when the geometry column is already in metres (feln-dsl's ``geom_m``).
+    """
+
+    def __init__(
+        self, objectid: str | None = None, geometry: str | None = None, *, metric: bool = False
+    ) -> None:
         self.objectid = objectid or "OBJECTID"
         self.geometry = geometry or "geometry"
+        self.metric = metric
 
     def __call__(
         self,
@@ -59,14 +72,14 @@ class FELNToDuckDB:
                     )
                 continue
             if relation.kind == "notWithinDistance":
-                distance_m = self._distance_m(relation)
+                near = self._dwithin(f"A.{geometry}", f"B.{geometry}", self._distance_m(relation))
                 cte_parts.append(
                     f"J{i} AS (\n"
                     f"    SELECT A.{objectid}\n"
                     f"    FROM L0 A\n"
                     f"    WHERE NOT EXISTS (\n"
                     f"        SELECT 1 FROM L{i + 1} B\n"
-                    f"        WHERE ST_DWithin(A.{geometry}, B.{geometry}, {distance_m})\n"
+                    f"        WHERE {near}\n"
                     f"    )\n"
                     f")"
                 )
@@ -124,9 +137,24 @@ FROM {table0} L
             case "within" | "inside":
                 return f"ST_Within({lhs_geom}, {rhs_geom})"
             case "withinDistance":
-                return f"ST_DWithin({lhs_geom}, {rhs_geom}, {self._distance_m(relation)})"
+                return self._dwithin(lhs_geom, rhs_geom, self._distance_m(relation))
             case _:
                 raise ValueError(f"Unknown relation kind: {relation.kind}")
+
+    def _dwithin(self, lhs_geom: str, rhs_geom: str, metres: float) -> str:
+        """Distance test in metres. Both parts grow with *metres*, as ``dwithin_mono`` in lean/ assumes."""
+        if self.metric:
+            return f"ST_DWithin({lhs_geom}, {rhs_geom}, {metres})"
+        # Equirectangular at the primary's latitude: x scaled by cos(lat) so the nearest points and
+        # their distance are found in near-metric space (raw degrees pick wrong nearest points at 60°N).
+        # shortcut: sphere not WGS84 (~0.1% extra matches at the boundary), one scale per primary, and no
+        # matches poleward of 85°; tens of km are fine, use a projected column with metric=True for more.
+        k = f"cos(radians(ST_Y(ST_Centroid({lhs_geom}))))"
+        lhs, rhs = (f"ST_Affine({g}, {k}, 0, 0, 1, 0, 0)" for g in (lhs_geom, rhs_geom))
+        return (
+            f"ST_DWithin({lhs_geom}, {rhs_geom}, {metres / _M_PER_DEG_MIN!r}) "
+            f"AND ST_Distance({lhs}, {rhs}) * {_M_PER_DEG} <= {metres}"
+        )
 
     @staticmethod
     def _distance_m(relation: Relation) -> float:
@@ -143,6 +171,7 @@ def feln_to_sql(
     st_as: str | None = None,
     geometry: str | None = None,
     objectid: str | None = None,
+    metric: bool = False,
 ) -> str:
     """Resolve *feln* against *catalog* and return DuckDB SQL."""
     resolved: list[Layer] = []
@@ -151,7 +180,7 @@ def feln_to_sql(
         if layer is None:
             raise ValueError(f"unknown layer {name!r}")
         resolved.append(layer)
-    return FELNToDuckDB(objectid=objectid, geometry=geometry)(
+    return FELNToDuckDB(objectid=objectid, geometry=geometry, metric=metric)(
         resolved,
         list(feln.where),
         [parse_relation(r) for r in feln.relations],
