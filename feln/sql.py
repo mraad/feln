@@ -161,7 +161,7 @@ FROM {table0} L
             f"CASE WHEN ST_YMax({a}) - ST_YMin({a}) <= {_SHORT_SPAN} THEN ST_Y(ST_Centroid({a})) "
             f"WHEN ST_YMax({b}) - ST_YMin({b}) <= {_SHORT_SPAN} THEN ST_Y(ST_Centroid({b})) "
             # large pairs: poleward edge of the shared latitude range, from bounding boxes only (the
-            # native shortest line nearly doubled their time); smallest k there, so no miss, some extras
+            # native shortest line nearly doubled their time); smallest k there; wide ranges err, docs/distance.md § 6
             f"WHEN {big} THEN greatest(abs(greatest(ST_YMin({a}), ST_YMin({b}))), "
             f"abs(least(ST_YMax({a}), ST_YMax({b})))) "
             # one shortest-line call; ST_Centroid of a zero-length line is NULL, this midpoint is not

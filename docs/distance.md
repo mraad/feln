@@ -64,13 +64,16 @@ k = cos(radians(CASE
    the latitude range that both features share (or of the gap between their
    ranges). This needs only the bounding boxes. The shortest line in step 4
    nearly doubled the time of large polygon pairs. The poleward edge gives the
-   smallest `k` in the range, so the measured distance is never too long there:
-   the test can return extra pairs but does not miss one. (The middle of the
+   smallest `k` in the range. When the nearest points are inside that range,
+   the measured distance is not too long, so the test can return extra pairs
+   but does not miss one. Section 6 gives the limits. (The middle of the
    range, used before, missed two parallel 50–60°N lines 5.56 km apart: at 55°
    they measured 6.38 km.)
 4. Else, `s` is the shortest line between the two features, scaled by the
    cosine of the primary's centroid latitude. Use the latitude of its midpoint
-   (`ST_LineInterpolatePoint`; `ST_Centroid` of a zero-length line is NULL). The scale changes longitude only, so these latitudes are correct.
+   (`ST_LineInterpolatePoint`; `ST_Centroid` of a zero-length line is NULL).
+   The first pass can pick the wrong nearest points when the distance changes
+   slowly along both features (section 6).
 
 Before 2026-12-06 `k` always used the primary's centroid. A long primary then
 had the wrong scale away from its centre. A line from 50°N to 60°N against a
@@ -196,18 +199,32 @@ With the shortest line also for large pairs (no step 3), the last row took
   or missed in error. Example: `POINT(0 0)` and `POINT(0 0.045)` are 4,976 m
   apart on WGS84 and 5,004 m in the distance test, so a 5 km query misses
   them. The 0.1% is a measurement on the catalogs here, not a bound.
-- One scale per pair, at the latitude where the features are nearest. Over
-  long distances the latitude changes along the shortest line, so the error
-  grows with the distance. Tens of kilometres are fine.
+- One scale per pair, at one latitude. Over long distances the latitude
+  changes along the shortest line, so the error grows with the distance.
+- The chosen latitude is not always the latitude of the true nearest points:
+  - Step 4 picks it from a first pass at the primary's centroid scale. That
+    pass can pick other points when the gap changes slowly along both
+    features. `LINESTRING(0 50, 0 60)` and `LINESTRING(0.08 50, 0.1 60)`: the
+    first pass picks the 50°N ends and measures 5.72 km; the 60°N ends are
+    5.56 km apart, so a 5.6 km query misses the pair.
+  - Step 3 (large pairs) uses the poleward edge of the shared range. If the
+    nearest points are near the other edge, the longitude part of the
+    distance shrinks by the ratio of the two cosines: extra pairs, up to about
+    2 times the distance for a range from 0° to 60°. `LINESTRING(0 0, 0 60)`
+    with 10,001 vertices and `LINESTRING(0.1 0, 10.1 60)` are 11.12 km apart
+    at 0°N; step 3 measures 5.56 km, so a 6 km query returns them. With 2
+    vertices the same lines go to step 4 and are measured correctly, so the
+    answer can depend on the vertex count.
+  - The nearest points can lie up to the distance outside the shared range.
+    Step 3 can then miss a pair by a small margin: about 0.04% (3 m at
+    7.9 km near 60°N) in a constructed case.
+  These errors are small when the features span a few degrees of latitude or
+  less, which covers the catalogs here (see the ERGIS checks below).
 - If both features are short (0.1° or less), the scale comes from the
   primary's centroid, which is inside its bounding box: up to 0.1° from the
   nearest point. If one is short, from
   its centroid, up to the distance from the nearest point.
-- Large long pairs (step 3) use the poleward edge of the shared latitude
-  range. Only extra matches are possible, and only when the shared range is
-  wide. The nearest points can be up to the distance outside that range; at
-  10 km and 60°N that moves `k` by about 0.3%.
-  On 1,000 ERGIS pairs of large fields at 10 km, the poleward edge and the
+- ERGIS checks of step 3. On 1,000 ERGIS pairs of large fields at 10 km, the poleward edge and the
   middle gave the same 418 matches in the same time (7.4 s and 7.5 s).
   On 104 pairs of mid-size ERGIS fields (10,000–30,000 vertices each), both
   rules agreed with the first-pass shortest line at 1, 5 and 10 km: no miss,
