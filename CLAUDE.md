@@ -140,7 +140,11 @@ haversine was tried and lost about 10% of true matches at 60°N (wrong nearest
 points in raw degrees). Use no session `SET` (callers run the string on their own
 connection; spheroid/`ST_Transform` need `geometry_always_xy`). `metric=True` keeps
 plain `ST_DWithin` for metric columns; feln-dsl's guard passes it for `geom_m`.
-Both parts must stay monotone in the distance (`dwithin_mono` in lean/).
+Both parts must stay monotone in the distance (`dwithin_mono` in lean/). The exact
+distance switches to `ST_Distance_GEOS` above `_GEOS_VERTICES` (10,000) vertices per
+pair: same values, ~3x faster on large polygons, ~1.3x slower on small ones;
+`ST_DWithin_GEOS` ran out of memory. `docs/distance.md` holds the measurements and
+sources; change it with `_dwithin`.
 `sanitize_where_clause` is an AST allowlist (comparisons, AND/OR/NOT,
 LIKE/ILIKE, IN, BETWEEN, IS NULL, literal casts, unqualified columns), not a
 keyword blocklist: no functions, subqueries, or `LIMIT`/`ORDER BY` riding in a

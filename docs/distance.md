@@ -1,0 +1,221 @@
+# Distance relations on longitude and latitude
+
+This document describes how feln turns `withinDistance` and
+`notWithinDistance` into DuckDB SQL. It gives the method, the measurements
+that chose it, the limits, and the sources.
+
+## Contents
+
+1. [The problem](#1-the-problem)
+2. [The SQL](#2-the-sql)
+3. [Why this method](#3-why-this-method)
+4. [Accuracy](#4-accuracy)
+5. [Speed](#5-speed)
+6. [Limits](#6-limits)
+7. [Metric geometry columns](#7-metric-geometry-columns)
+8. [The proved verdict](#8-the-proved-verdict)
+9. [Methods in the literature](#9-methods-in-the-literature)
+10. [Methods not used](#10-methods-not-used)
+11. [Sources](#11-sources)
+
+## 1. The problem
+
+layers-json exports each layer to DuckDB in EPSG:4326. The coordinates are
+longitude and latitude in degrees. The `sp_ref` table records 4326.
+
+DuckDB `ST_DWithin` and `ST_Distance` measure in coordinate units. Before
+2026-12-06, feln gave them metres. Thus `withinDistance 5 km` became
+`ST_DWithin(A.geometry, B.geometry, 5000)`, which means 5000 degrees.
+
+The result: a distance relation matched nearly every feature. On NorthSea, all
+9,299 wells were "within 5 km" of a pipeline. The geodesic reference gives 1,365.
+`notWithinDistance` matched almost nothing.
+
+## 2. The SQL
+
+For `withinDistance 5 km`, feln writes this join condition:
+
+```sql
+ON ST_DWithin(A.geometry, B.geometry, 0.515348494126613)
+AND CASE WHEN ST_NPoints(A.geometry) + ST_NPoints(B.geometry) > 10000
+         THEN ST_Distance_GEOS(<A scaled>, <B scaled>)
+         ELSE ST_Distance(<A scaled>, <B scaled>) END
+    * 111194.93 <= 5000.0
+```
+
+`<A scaled>` is `ST_Affine(A.geometry, k, 0, 0, 1, 0, 0)`, with
+`k = cos(radians(ST_Y(ST_Centroid(A.geometry))))`. `<B scaled>` uses the same
+`k`.
+
+The condition has two parts:
+
+1. **Prefilter.** `ST_DWithin` in degrees, with a constant radius. The radius
+   is the distance divided by 9,702 m. That is the length of one degree of
+   longitude at latitude 85°, the shortest degree below 85°. Thus the
+   prefilter keeps every true match below latitude 85°.
+2. **Exact test.** Longitude is multiplied by the cosine of the latitude of
+   the primary feature. After that scale, one unit is about one degree of arc
+   in both directions. The planar distance times 111,194.93 m (one degree on a
+   sphere of radius 6,371,008.8 m) gives metres.
+
+The exact test uses `ST_Distance_GEOS` when the two features have more than
+10,000 vertices together. Otherwise it uses `ST_Distance`. Both functions give
+the same distance. Only the speed is different (see [Speed](#5-speed)).
+
+`notWithinDistance` uses the same condition inside `NOT EXISTS`.
+
+## 3. Why this method
+
+Each rejected method failed a measurement or a hard requirement.
+
+| Method | Result |
+| --- | --- |
+| `ST_DWithin_Spheroid`, `ST_Distance_Spheroid`, `ST_Distance_Sphere` | DuckDB 2.0 accepts only points. Lines and polygons fail. They also fail unless the session runs `SET geometry_always_xy`. |
+| `ST_Transform` to a local projection per row | Accurate. It is 15 to 35 times slower on line and polygon joins, and it also needs the axis-order setting (or `always_xy := true`). |
+| `ST_ShortestLine` and haversine | Wrong. It finds the nearest points in raw degrees. At 60°N one degree of longitude is half a degree of latitude, so it picks the wrong points. It lost 135 of 138 disputed NorthSea wells at 5 km. |
+| A per-row prefilter radius (by latitude) | Correct, but DuckDB then uses a nested-loop join. A constant radius keeps the R-tree spatial join. |
+| One projected CRS for all data | One UTM zone distorts data far from the zone. A catalog can cover a continent. |
+
+The SQL must not need a session `SET`. Callers run the SQL string on their own
+connection: the CLI, feln-dsl, and evaluation scripts.
+
+## 4. Accuracy
+
+The reference is an azimuthal equidistant projection centred on each primary
+feature (`ST_Transform` with `+proj=aeqd`). For a point feature this is the
+geodesic distance.
+
+| Query | Reference | feln | Missed | Extra |
+| --- | --- | --- | --- | --- |
+| NorthSea wells within 5 km of pipelines | 1,365 | 1,369 | 0 | 4 |
+| NorthSea wells within 50 km of pipelines | 5,986 | 5,991 | 0 | 5 |
+| Polygon layer within 1 km of polygon layer (other catalog) | 225 | 225 | 0 | 0 |
+| 75,585 points within 10 km of 132 points (other catalog) | 75,584 | 75,584 | 0 | 0 |
+
+feln never missed a match. The extras are at the boundary. They come from the
+sphere radius: the reference uses the WGS84 ellipsoid.
+
+A UTM column (EPSG:32631, as feln-dsl builds it) gives 1,368 for the 5 km
+query.
+
+The unit test `test_slanted_line_nearest_point_is_found_in_metric_space` holds
+a case that the haversine method fails. A well is 54.8 km from a slanted line
+at 60°N. The nearest point in raw degrees is 68.5 km away.
+
+## 5. Speed
+
+### Spatial join
+
+With a constant prefilter radius, `EXPLAIN` shows `Spatial Join` with an R-tree
+index scan. With a primary layer of 4.2 million points and a filtered
+secondary layer, both `withinDistance 20 km` and `notWithinDistance 20 km` run
+in less than 0.5 s.
+
+### Large polygons
+
+One test catalog has polygon layers with 213 vertices on average and up to
+222,928 vertices. A distance join between two of its polygon layers is slow
+with every method. The old SQL (5000 "degrees") also timed out after 180 s.
+Thus the cost is in the polygons, not in the prefilter.
+
+### ST_Distance or ST_Distance_GEOS
+
+Same 1,500 candidate pairs per row, exact test only, best of two runs:
+
+| Vertices per pair (median) | `ST_Distance` | `ST_Distance_GEOS` |
+| --- | --- | --- |
+| 233 | 0.011 s | 0.010 s |
+| 615 | 0.017 s | 0.022 s |
+| 1,434 | 0.051 s | 0.050 s |
+| 3,700 | 0.101 s | 0.126 s |
+| 26,197 | 4.209 s | 1.266 s |
+
+On 3,000 pairs with the largest polygons (104,014 vertices on average),
+`ST_Distance` took 14.4 s and `ST_Distance_GEOS` took 4.0 s. On points and
+lines, `ST_Distance_GEOS` is 1.3 to 1.7 times slower. All runs gave the same
+counts. The switch is at 10,000 vertices per pair (`_GEOS_VERTICES` in
+`feln/sql.py`).
+
+`ST_DWithin_GEOS` ran out of memory on the large polygons. feln does not use it.
+
+## 6. Limits
+
+- The earth is a sphere, not the WGS84 ellipsoid. Expect about 0.1% extra
+  matches at the boundary.
+- One scale per primary feature. The error grows with the distance and with
+  the latitude span of a feature. Tens of kilometres are fine.
+- No matches poleward of latitude 85°.
+- For long distances or polar data, use a projected column and `metric=True`.
+
+## 7. Metric geometry columns
+
+If the geometry column is already in metres, pass `metric=True`
+(`FELNToDuckDB(geometry="geom_m", metric=True)`, or
+`feln sql --geometry geom_m --metric`). feln then writes plain
+`ST_DWithin(A.geom_m, B.geom_m, <metres>)`.
+
+feln-dsl builds such a column (`geom_m`, UTM) and must pass `metric=True`.
+
+## 8. The proved verdict
+
+`lean/Feln/Semantics.lean` treats `dwithin d` as an unknown relation. The
+proofs need one property only: if `d ≤ e`, then within `d` implies within `e`
+(`dwithin_mono`). Both parts of the SQL condition grow with the distance:
+
+- The prefilter radius is the distance times a constant.
+- The exact test compares a distance with the given distance.
+
+Thus the Lean semantics did not change. A future change to the SQL must keep
+both parts monotone in the distance.
+
+The verdict was also checked against executed results. On NorthSea, 1,423
+gold and prediction pairs gave 0 broken claims with this SQL.
+
+## 9. Methods in the literature
+
+The common idea: do not compare every edge of one shape with every edge of the
+other. Index the edges, or test a simpler shape first.
+
+| Method | Source | Use in feln |
+| --- | --- | --- |
+| Edge index (`IndexedFacetDistance`): an R-tree over the edges of both shapes; only near edges are compared | GEOS and JTS | Used, through `ST_Distance_GEOS` above 10,000 vertices. |
+| Circular-tree index for geography distance, cached across rows (`ST_DistanceCached`, `geography_measurement_trees.c`) | PostGIS, 2012 onward | Not possible. DuckDB SQL cannot keep an index across rows. |
+| S2 closest-edge search on the sphere (`s2_dwithin`, metres) | Google S2. BigQuery geography functions. DuckDB community extension `geography`. | Not tested (see [Methods not used](#10-methods-not-used)). |
+| Raster interval approximations (APRIL), an intermediate filter for spatial joins | Georgiadis and Mamoulis, VLDB Journal 2024 | Not used. It is for intersection joins, not distance joins, and it needs stored approximations. |
+| Envelope expanded by the distance, then refinement | Apache Sedona | Used. This is the prefilter. |
+| Simplified shapes with a known error bound decide most pairs; the exact test runs only near the threshold | "The Case for Distance-Bounded Spatial Approximations" | Not used yet (see below). |
+
+## 10. Methods not used
+
+- **DuckDB `geography` extension (S2).** It gives true spherical distance for
+  all geometry types, and it is listed for DuckDB 2.0.1. Every feln caller
+  would have to install a community extension. Its speed on very large
+  polygons is not known. It was not installed or measured.
+- **Simplified shapes.** Simplify each row once in its `L` CTE. Accept a pair
+  when the simplified distance is clearly inside the threshold. Reject it when
+  it is clearly outside. Run the exact test only between. The result stays
+  identical. Do this only if large polygon joins remain too slow.
+
+## 11. Sources
+
+- [JTS `IndexedFacetDistance`](https://locationtech.github.io/jts/javadoc/org/locationtech/jts/operation/distance/IndexedFacetDistance.html)
+- [GEOS `IndexedFacetDistance`](https://libgeos.org/doxygen/classgeos_1_1operation_1_1distance_1_1IndexedFacetDistance.html)
+- [GEOS pull request 959: prepared line distance fix](https://github.com/libgeos/geos/pull/959)
+- [postgis-devel: optimizing distance routines (2016)](https://lists.osgeo.org/pipermail/postgis-devel/2016-October/026006.html)
+- [postgis-devel: `ST_DistanceCached`, `ST_DWithinCached` (2012)](https://lists.osgeo.org/pipermail/postgis-devel/2012-June/021139.html)
+- [PostGIS `geography_measurement_trees.c`](https://postgis.net/docs/doxygen/3.7/d8/de3/geography__measurement__trees_8c_source.html)
+- [PostGIS ticket 2602: slow geography distance](https://trac.osgeo.org/postgis/ticket/2602)
+- [Crunchy Data: Inside PostGIS, calculating distance](https://crunchydata.com/blog/inside-postgis-calculating-distance)
+- [PostGIS `ST_DWithin`](https://postgis.net/docs/ST_DWithin.html)
+- [DuckDB `geography` community extension](https://duckdb.org/community_extensions/extensions/geography)
+- [duckdb-geography repository](https://github.com/paleolimbot/duckdb-geography)
+- [R s2 package reference](https://search.r-project.org/CRAN/packages/s2/s2.pdf)
+- [BigQuery geography functions](https://docs.cloud.google.com/bigquery/docs/reference/standard-sql/geography_functions)
+- [BigQuery: best practices for spatial analysis](https://docs.cloud.google.com/bigquery/docs/best-practices-spatial-analysis)
+- [Snowflake `ST_DWITHIN`](https://docs.snowflake.com/en/sql-reference/functions/st_dwithin.html)
+- [Georgiadis, Mamoulis et al.: Raster interval object approximations for spatial intersection joins, VLDB Journal 2024](https://link.springer.com/article/10.1007/s00778-024-00887-4)
+- [arXiv 2307.01716 (same work)](https://arxiv.org/abs/2307.01716)
+- [APRIL source code](https://github.com/ThanGeo/APRIL-paper)
+- [The Case for Distance-Bounded Spatial Approximations (arXiv 2010.12548)](https://arxiv.org/pdf/2010.12548)
+- [Apache Sedona query optimization](https://sedona.apache.org/latest/api/sql/Optimizer/)
+- [DuckDB spatial function reference](https://github.com/duckdb/duckdb_spatial/blob/main/docs/functions.md)

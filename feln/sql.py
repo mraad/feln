@@ -15,6 +15,7 @@ from .units import to_meters
 # DuckDB's R-tree spatial join; a per-row radius falls back to a nested loop.
 _M_PER_DEG_MIN = 111_320 * 0.0871557  # cos(85°)
 _M_PER_DEG = 111_194.93  # one degree of arc on the mean-radius sphere (6,371,008.8 m)
+_GEOS_VERTICES = 10_000  # above this many vertices per pair, ST_Distance_GEOS beats ST_Distance
 
 
 class FELNToDuckDB:
@@ -151,9 +152,15 @@ FROM {table0} L
         # matches poleward of 85°; tens of km are fine, use a projected column with metric=True for more.
         k = f"cos(radians(ST_Y(ST_Centroid({lhs_geom}))))"
         lhs, rhs = (f"ST_Affine({g}, {k}, 0, 0, 1, 0, 0)" for g in (lhs_geom, rhs_geom))
+        # Same distance either way; GEOS is ~3x faster on large polygons, ~1.3x slower on small ones
+        # (crossover between 3,700 and 26,000 vertices per pair, docs/distance.md).
+        distance = (
+            f"CASE WHEN ST_NPoints({lhs_geom}) + ST_NPoints({rhs_geom}) > {_GEOS_VERTICES} "
+            f"THEN ST_Distance_GEOS({lhs}, {rhs}) ELSE ST_Distance({lhs}, {rhs}) END"
+        )
         return (
             f"ST_DWithin({lhs_geom}, {rhs_geom}, {metres / _M_PER_DEG_MIN!r}) "
-            f"AND ST_Distance({lhs}, {rhs}) * {_M_PER_DEG} <= {metres}"
+            f"AND {distance} * {_M_PER_DEG} <= {metres}"
         )
 
     @staticmethod

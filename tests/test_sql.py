@@ -116,6 +116,7 @@ def test_distance_is_geodesic_by_default_and_planar_when_metric() -> None:
     geodesic = FELNToDuckDB()(layers, ["", ""], rel)
     assert "ST_Affine(A.geometry, cos(radians(ST_Y(ST_Centroid(A.geometry))))" in geodesic
     assert "<= 5000.0" in geodesic
+    assert "THEN ST_Distance_GEOS(" in geodesic and "ELSE ST_Distance(" in geodesic
     metric = FELNToDuckDB(geometry="geom_m", metric=True)(layers, ["", ""], rel)
     assert "ST_DWithin(A.geom_m, B.geom_m, 5000.0)" in metric
     assert "ST_Affine" not in metric
@@ -154,12 +155,24 @@ def test_geodesic_distance_on_degrees(relation: str, expected: set[int]) -> None
     assert _run(feln_to_sql(query, catalog)) == expected
 
 
+_SLANTED = "LINESTRING(10.3 59.2, 11.5 60.4)"
+# Same line with 10,001 vertices: the pair crosses _GEOS_VERTICES, so ST_Distance_GEOS runs.
+_SLANTED_DENSE = (
+    "LINESTRING("
+    + ", ".join(f"{10.3 + 1.2 * i / 10_000} {59.2 + 1.2 * i / 10_000}" for i in range(10_001))
+    + ")"
+)
+
+
+@pytest.mark.parametrize("line", [_SLANTED, _SLANTED_DENSE], ids=["native", "geos"])
 @pytest.mark.parametrize(("km", "expected"), [(56, {1}), (54, set())])
-def test_slanted_line_nearest_point_is_found_in_metric_space(km: int, expected: set[int]) -> None:
+def test_slanted_line_nearest_point_is_found_in_metric_space(
+    km: int, expected: set[int], line: str
+) -> None:
     # Well 1 is 54.8 km from this line (dense geodesic sampling). The nearest point taken in raw
     # degrees is 68.5 km away, so a haversine on ST_ShortestLine would miss it at 56 km.
     catalog = Layers(layers=[_layer("Wells"), _layer("Pipeline", "Polyline")])
     query = FELN(
         layers=["Wells", "Pipeline"], where=["", ""], relations=[f"withinDistance {km} km"]
     )
-    assert _run(feln_to_sql(query, catalog), "LINESTRING(10.3 59.2, 11.5 60.4)") == expected
+    assert _run(feln_to_sql(query, catalog), line) == expected

@@ -282,8 +282,9 @@ catalog. It does not use a model, and it does not read the data.
        FROM L0 A
        JOIN L1 B
        ON ST_DWithin(A.geometry, B.geometry, 0.515348494126613)
-      AND ST_Distance(ST_Affine(A.geometry, cos(radians(ST_Y(ST_Centroid(A.geometry)))), 0, 0, 1, 0, 0),
-                      ST_Affine(B.geometry, cos(radians(ST_Y(ST_Centroid(A.geometry)))), 0, 0, 1, 0, 0))
+      AND CASE WHEN ST_NPoints(A.geometry) + ST_NPoints(B.geometry) > 10000
+               THEN ST_Distance_GEOS(<A scaled>, <B scaled>)
+               ELSE ST_Distance(<A scaled>, <B scaled>) END
           * 111194.93 <= 5000.0
    )
    SELECT
@@ -298,6 +299,8 @@ layer. The distance `5 kilometers` became `5000.0` metres. The geometry is
 longitude and latitude in degrees (EPSG:4326). The first test is a fast filter
 in degrees. It is wide, so it does not lose a match below latitude 85°. The
 second test scales longitude by the cosine of the latitude and gives metres.
+`<A scaled>` is `ST_Affine(A.geometry, cos(radians(ST_Y(ST_Centroid(A.geometry)))), 0, 0, 1, 0, 0)`.
+[Distance relations](distance.md) gives the method, the measurements and the sources.
 
 | Option | Effect |
 | --- | --- |

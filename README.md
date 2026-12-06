@@ -310,7 +310,9 @@ uv run feln compare a.json b.json
 Geometry is EPSG:4326 longitude/latitude, as layers-json exports it, so distance
 relations are geodesic metres: a planar `ST_DWithin` prefilter in degrees (keeps the
 R-tree spatial join) and an exact test with longitude scaled by the cosine of the
-primary feature's latitude. If the geometry column is already metric (for example a
+primary feature's latitude (`ST_Distance_GEOS` above 10,000 vertices per pair, which
+is about 3 times faster on large polygons). [docs/distance.md](docs/distance.md) gives the
+measurements, limits and literature. If the geometry column is already metric (for example a
 UTM `geom_m`), pass `feln sql --geometry geom_m --metric` (`FELNToDuckDB(metric=True)`)
 for plain `ST_DWithin` in metres. Before 2026-12-06 metres were compared with degrees,
 so a distance of 5 km meant 5000 degrees and matched nearly everything; re-run any stored
