@@ -137,14 +137,15 @@ distances. Geometry is EPSG:4326 degrees (the layers-json export contract,
 in degrees (a per-row radius drops the R-tree spatial join to a nested loop) and
 an equirectangular test scaled at the latitude where the pair is nearest (a short
 shape's own latitude, else a first-pass `ST_ShortestLine`; the centroid scale missed
-pairs on long pipelines). The prefilter radius uses `_M_PER_DEG`, the exact test's own
-scale. No antimeridian handling (documented limit). `ST_ShortestLine` +
+pairs on long pipelines; above `_GEOS_VERTICES` the shared bbox latitude range instead,
+as the shortest line nearly doubled large pairs). The prefilter radius uses `_M_PER_DEG`,
+the distance test's own scale. No antimeridian handling (documented limit). `ST_ShortestLine` +
 haversine was tried and lost about 10% of true matches at 60°N (wrong nearest
 points in raw degrees). Use no session `SET` (callers run the string on their own
 connection; spheroid/`ST_Transform` need `geometry_always_xy`). `metric=True` keeps
 plain `ST_DWithin` for metric columns; feln-dsl's guard passes it for `geom_m`.
-Both parts must stay monotone in the distance (`dwithin_mono` in lean/). The exact
-distance switches to `ST_Distance_GEOS` above `_GEOS_VERTICES` (10,000) vertices per
+Both parts must stay monotone in the distance (`dwithin_mono` in lean/). The
+distance test switches to `ST_Distance_GEOS` above `_GEOS_VERTICES` (10,000) vertices per
 pair: same values, ~3x faster on large polygons, ~1.3x slower on small ones;
 `ST_DWithin_GEOS` ran out of memory. `docs/distance.md` holds the measurements and
 sources; change it with `_dwithin`.

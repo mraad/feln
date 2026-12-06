@@ -51,13 +51,20 @@ nearest:
 k = cos(radians(CASE
       WHEN ST_YMax(A.geometry) - ST_YMin(A.geometry) <= 0.1 THEN ST_Y(ST_Centroid(A.geometry))
       WHEN ST_YMax(B.geometry) - ST_YMin(B.geometry) <= 0.1 THEN ST_Y(ST_Centroid(B.geometry))
+      WHEN ST_NPoints(A.geometry) + ST_NPoints(B.geometry) > 10000
+        THEN (greatest(ST_YMin(A.geometry), ST_YMin(B.geometry))
+              + least(ST_YMax(A.geometry), ST_YMax(B.geometry))) / 2
       ELSE (ST_Y(ST_StartPoint(s)) + ST_Y(ST_EndPoint(s))) / 2 END))
 ```
 
 1. If the primary spans 0.1° of latitude or less, use its latitude.
 2. Else, if the secondary spans 0.1° or less, use the secondary's latitude.
    The nearest point of the primary is within the distance of it.
-3. Else, `s` is the shortest line between the two features, scaled by the
+3. Else, if the pair has more than 10,000 vertices, use the middle of the
+   latitude range that both features share (or of the gap between their
+   ranges). This needs only the bounding boxes. The shortest line in step 4
+   nearly doubled the time of large polygon pairs.
+4. Else, `s` is the shortest line between the two features, scaled by the
    cosine of the primary's centroid latitude. Use the mean latitude of its two
    ends. The scale changes longitude only, so these latitudes are correct.
 
@@ -69,16 +76,16 @@ The condition has two parts:
 
 1. **Prefilter.** `ST_DWithin` in degrees, with a constant radius. The radius
    is the distance divided by 9,691 m: 111,194.93 m times cos 85°, one degree
-   of longitude at latitude 85° in the scale of the exact test. For any `k` of
-   at least cos 85°, a pair that passes the exact test is no further apart in
+   of longitude at latitude 85° in the scale of the distance test. For any `k` of
+   at least cos 85°, a pair that passes the distance test is no further apart in
    raw degrees than this radius. Thus the prefilter keeps every pair that the
-   exact test accepts below latitude 85°. (An earlier radius used 111,320 m and
+   distance test accepts below latitude 85°. (An earlier radius used 111,320 m and
    dropped pairs near 85°.)
-2. **Exact test.** Longitude is multiplied by `k`. After that scale, one unit is about one degree of arc
+2. **Distance test.** Longitude is multiplied by `k`. After that scale, one unit is about one degree of arc
    in both directions. The planar distance times 111,194.93 m (one degree on a
    sphere of radius 6,371,008.8 m) gives metres.
 
-The exact test uses `ST_Distance_GEOS` when the two features have more than
+The distance test uses `ST_Distance_GEOS` when the two features have more than
 10,000 vertices together. Otherwise it uses `ST_Distance`. Both functions give
 the same distance. Only the speed is different (see [Speed](#5-speed)).
 
@@ -147,7 +154,7 @@ Thus the cost is in the polygons, not in the prefilter.
 ### ST_Distance or ST_Distance_GEOS
 
 ERGIS `Competitor_Leases` against `Fields`, grouped by field size. Same 1,500
-candidate pairs per row, exact test only, best of two runs:
+candidate pairs per row, distance test only, best of two runs:
 
 | Vertices per pair (median) | `ST_Distance` | `ST_Distance_GEOS` |
 | --- | --- | --- |
@@ -163,10 +170,18 @@ lines, `ST_Distance_GEOS` is 1.3 to 1.7 times slower. All runs gave the same
 counts. The switch is at 10,000 vertices per pair (`_GEOS_VERTICES` in
 `feln/sql.py`).
 
-The nearest-latitude scale costs time only when both features are long (step
-3 in [The SQL](#2-the-sql)): NorthSea pipelines against discoveries took 3.71 s
-against 3.25 s with the centroid scale, and 3,000 ERGIS pairs with the largest
-fields took 6.20 s against 4.93 s. Point workloads did not change.
+The nearest-latitude scale costs time only when both features are long (steps
+3 and 4 in [The SQL](#2-the-sql)). Timed on an idle machine, distance test
+only, best of two runs:
+
+| Pairs | Centroid scale | Nearest latitude |
+| --- | --- | --- |
+| NorthSea pipelines against discoveries, 20 km (2,186 of 25,883 long) | 3.26 s | 3.71 s |
+| ERGIS leases against the 40 largest fields, 30 km (68 of 3,000 long) | 5.40 s | 6.21 s |
+| ERGIS 40 largest fields against fields, 30 km (349 of 3,000 long) | 8.48 s | 10.71 s |
+
+With the shortest line also for large pairs (no step 3), the last row took
+14.89 s. Point workloads did not change.
 
 `ST_DWithin_GEOS` ran out of memory on the large ERGIS polygons. feln does not use it.
 
@@ -180,6 +195,8 @@ fields took 6.20 s against 4.93 s. Point workloads did not change.
 - If both features are short (0.1° or less), the scale comes from the
   primary's latitude, up to 0.05° from the nearest point. If one is short, from
   its centroid, up to the distance from the nearest point.
+- Large long pairs (step 3) use the middle of the shared latitude range. That
+  is near the nearest points only when the shared range is narrow.
 - No matches poleward of latitude 85°.
 - No matches across ±180° longitude. Points at 179.99° and −179.99° are 2.2 km
   apart, but both tests see 359.98°. No catalog here comes near ±180°; the
@@ -202,7 +219,8 @@ proofs need one property only: if `d ≤ e`, then within `d` implies within `e`
 (`dwithin_mono`). Both parts of the SQL condition grow with the distance:
 
 - The prefilter radius is the distance times a constant.
-- The exact test compares a distance with the given distance.
+- The distance test compares a distance with the given distance. Its scale
+  `k` does not depend on the given distance.
 
 Thus the Lean semantics did not change. A future change to the SQL must keep
 both parts monotone in the distance.
@@ -213,11 +231,13 @@ and the result sets must obey the verdict.
 
 | Project | Pairs | SQL | Checked on real rows | Not run (time or memory) | Broken claims |
 | --- | --- | --- | --- | --- | --- |
-| NorthSea | 1,423 | geodesic | 538 | 0 | 0 |
-| ERGIS | 1,286 | geodesic, before the GEOS switch | 543 | 129 | 0 |
-| Naperville | 1,349 | geodesic with the GEOS switch | 326 | 8 | 0 |
+| NorthSea | 1,423 | centroid scale | 538 | 0 | 0 |
+| ERGIS | 1,286 | centroid scale | 543 | 129 | 0 |
+| Naperville | 1,349 | centroid scale with GEOS | 326 | 8 | 0 |
 
-The ERGIS queries that did not run are large polygon joins (see
+The checks ran before the nearest-latitude scale. Every version grows with the
+distance, which is all the verdicts rely on, so the claims carry over. The ERGIS
+queries that did not run are large polygon joins (see
 [Speed](#5-speed)). Of the 8 Naperville queries, 7 compare a FLOAT column that
 holds empty strings, and 1 meets three two-point polygons in
 `Structure_Boundary`; `intersects` alone fails on those rows, with any distance
@@ -235,7 +255,7 @@ other. Index the edges, or test a simpler shape first.
 | S2 closest-edge search on the sphere (`s2_dwithin`, metres) | Google S2. BigQuery geography functions. DuckDB community extension `geography`. | Not tested (see [Methods not used](#10-methods-not-used)). |
 | Raster interval approximations (APRIL), an intermediate filter for spatial joins | Georgiadis and Mamoulis, VLDB Journal 2024 | Not used. It is for intersection joins, not distance joins, and it needs stored approximations. |
 | Envelope expanded by the distance, then refinement | Apache Sedona | Used. This is the prefilter. |
-| Simplified shapes with a known error bound decide most pairs; the exact test runs only near the threshold | "The Case for Distance-Bounded Spatial Approximations" | Not used yet (see below). |
+| Simplified shapes with a known error bound decide most pairs; the full distance test runs only near the threshold | "The Case for Distance-Bounded Spatial Approximations" | Not used yet (see below). |
 
 ## 10. Methods not used
 
@@ -245,7 +265,7 @@ other. Index the edges, or test a simpler shape first.
   polygons is not known. It was not installed or measured.
 - **Simplified shapes.** Simplify each row once in its `L` CTE. Accept a pair
   when the simplified distance is clearly inside the threshold. Reject it when
-  it is clearly outside. Run the exact test only between. The result stays
+  it is clearly outside. Run the full distance test only between. The result stays
   identical. Do this only if large polygon joins remain too slow.
 
 ## 11. Sources

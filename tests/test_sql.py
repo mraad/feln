@@ -210,3 +210,13 @@ def test_long_primary_is_measured_at_the_nearest_latitude(relation: str, returne
 def test_prefilter_keeps_pairs_the_exact_test_accepts_near_85() -> None:
     # 4,998 m apart at 84.999°N; the prefilter once used 111,320 m per degree and dropped it.
     assert _pair(_sql("withinDistance 5000 meters"), "POINT(0 84.999)", "POINT(0.5156 84.999)")
+
+
+def test_large_long_pair_uses_the_shared_latitude_range() -> None:
+    # Both span > 0.1° and the pair has > 10,000 vertices: the scale comes from the middle of the
+    # shared latitude range (59.95°), no shortest line. True distance is about 5.56 km.
+    dense = "LINESTRING(" + ", ".join(f"0 {50 + 10 * i / 10_000}" for i in range(10_001)) + ")"
+    other = "LINESTRING(0.1 59.9, 0.1 60.1)"
+    assert _pair(_sql("withinDistance 6 km"), dense, other)
+    assert not _pair(_sql("notWithinDistance 6 km"), dense, other)
+    assert not _pair(_sql("withinDistance 5 km"), dense, other)

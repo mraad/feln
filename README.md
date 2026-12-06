@@ -345,7 +345,7 @@ and “at most” generate `<=`, including equality at the boundary. “Under”
 “less than” generate strict `<`. Previously generated datasets using the old
 “no more than” → `<` mapping must be regenerated or audited; this fix does not
 rewrite existing files. Distance text uses “within” and “no more than”,
-represented by `withinDistance` (a geodesic distance test, including the distance boundary).
+represented by `withinDistance` (a distance test in metres, including the distance boundary).
 It no longer uses strict “less than” wording for that inclusive relation;
 regenerate or audit older distance examples as well. Seeded output may change.
 

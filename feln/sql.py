@@ -14,7 +14,7 @@ from .units import to_meters
 # gives a constant radius in degrees that never drops a true match there, and a constant radius keeps
 # DuckDB's R-tree spatial join; a per-row radius falls back to a nested loop.
 _M_PER_DEG = 111_194.93  # one degree of arc on the mean-radius sphere (6,371,008.8 m)
-_M_PER_DEG_MIN = _M_PER_DEG * 0.0871557  # cos(85°), in the exact test's own scale
+_M_PER_DEG_MIN = _M_PER_DEG * 0.0871557  # cos(85°), in the distance test's own scale
 _SHORT_SPAN = 0.1  # degrees of latitude: a shape this short is measured at its own latitude
 _GEOS_VERTICES = 10_000  # above this many vertices per pair, ST_Distance_GEOS beats ST_Distance
 
@@ -23,7 +23,7 @@ class FELNToDuckDB:
     """CTE chain: filtered L0..Ln, one join CTE per spatial relation, L0 rows in every J_i.
 
     Geometry is EPSG:4326 longitude/latitude, the layers-json export contract, so distances are
-    geodesic. Pass ``metric=True`` when the geometry column is already in metres (feln-dsl's ``geom_m``).
+    spherical approximations in metres (docs/distance.md). Pass ``metric=True`` when the geometry column is already in metres (feln-dsl's ``geom_m``).
     """
 
     def __init__(
@@ -162,19 +162,21 @@ FROM {table0} L
 
         k0 = f"cos(radians({lat(lhs_geom)}))"
         first = f"ST_ShortestLine(ST_Affine({lhs_geom}, {k0}, 0, 0, 1, 0, 0), ST_Affine({rhs_geom}, {k0}, 0, 0, 1, 0, 0))"
+        big = f"ST_NPoints({lhs_geom}) + ST_NPoints({rhs_geom}) > {_GEOS_VERTICES}"
+        # Large pairs skip the native shortest line (it nearly doubled their time): the middle of the
+        # shared latitude range, or of the gap between the two ranges, from the bounding boxes only.
+        overlap = f"(greatest(ST_YMin({lhs_geom}), ST_YMin({rhs_geom})) + least(ST_YMax({lhs_geom}), ST_YMax({rhs_geom}))) / 2"
         near = (
             f"CASE WHEN {span(lhs_geom)} <= {_SHORT_SPAN} THEN {lat(lhs_geom)} "
             f"WHEN {span(rhs_geom)} <= {_SHORT_SPAN} THEN {lat(rhs_geom)} "
+            f"WHEN {big} THEN {overlap} "
             f"ELSE (ST_Y(ST_StartPoint({first})) + ST_Y(ST_EndPoint({first}))) / 2 END"
         )
         k = f"cos(radians({near}))"
         lhs, rhs = (f"ST_Affine({g}, {k}, 0, 0, 1, 0, 0)" for g in (lhs_geom, rhs_geom))
         # Same distance either way; GEOS is ~3x faster on large polygons, ~1.3x slower on small ones
         # (crossover between 3,700 and 26,000 vertices per pair, docs/distance.md).
-        distance = (
-            f"CASE WHEN ST_NPoints({lhs_geom}) + ST_NPoints({rhs_geom}) > {_GEOS_VERTICES} "
-            f"THEN ST_Distance_GEOS({lhs}, {rhs}) ELSE ST_Distance({lhs}, {rhs}) END"
-        )
+        distance = f"CASE WHEN {big} THEN ST_Distance_GEOS({lhs}, {rhs}) ELSE ST_Distance({lhs}, {rhs}) END"
         return (
             f"ST_DWithin({lhs_geom}, {rhs_geom}, {metres / _M_PER_DEG_MIN!r}) "
             f"AND {distance} * {_M_PER_DEG} <= {metres}"
