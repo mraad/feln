@@ -150,7 +150,7 @@ FROM {table0} L
         if self.metric:
             return f"ST_DWithin({lhs_geom}, {rhs_geom}, {metres})"
 
-        # Equirectangular: x scaled by cos(latitude where the pair is nearest), docs/distance.md § 2.
+        # Equirectangular: x scaled by cos(a latitude selected near where the pair is nearest), docs/distance.md § 2.
         # The scale never depends on *metres*. shortcut: sphere not WGS84 (~0.1% wrong either way at the
         # boundary), matches can be missed poleward of 85° and across ±180°; use metric=True there.
         a, b = lhs_geom, rhs_geom

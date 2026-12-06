@@ -310,7 +310,7 @@ uv run feln compare a.json b.json
 Geometry is EPSG:4326 longitude/latitude, as layers-json exports it, so distance
 relations approximate metres on a sphere: a planar `ST_DWithin` prefilter in degrees
 (keeps the R-tree spatial join), then an equirectangular distance with longitude
-scaled by the cosine of the latitude where the two features are nearest
+scaled by the cosine of a latitude selected near where the two features are nearest
 (`ST_Distance_GEOS` above 10,000 vertices per pair, about 3 times faster on large
 polygons). It is not a WGS84 geodesic: near the boundary the distance can be about 0.1% off
 either way (a pair can be returned or missed), and matches can be missed poleward of

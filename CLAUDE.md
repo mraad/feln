@@ -135,7 +135,7 @@ so `3 nmi` became 3 m). `parse_relation` rejects negative, NaN and infinite
 distances. Geometry is EPSG:4326 degrees (the layers-json export contract,
 `sp_ref` says 4326), so `_dwithin` emits a constant-radius `ST_DWithin` prefilter
 in degrees (a per-row radius drops the R-tree spatial join to a nested loop) and
-an equirectangular test scaled at the latitude where the pair is nearest (a short
+an equirectangular test scaled at a selected latitude near where the pair is nearest (a short
 shape's own latitude, else a first-pass `ST_ShortestLine`; the centroid scale missed
 pairs on long pipelines; above `_GEOS_VERTICES` the poleward edge of the shared bbox latitude range instead (the middle missed parallel lines; wide ranges still err, docs/distance.md § 6),
 as the shortest line nearly doubled large pairs). The prefilter radius uses `METERS_PER_DEGREE_AT_85`

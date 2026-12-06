@@ -298,8 +298,8 @@ for each relation (`J0`). The last SELECT returns the IDs of the primary
 layer. The distance `5 kilometers` became `5000.0` metres. The geometry is
 longitude and latitude in degrees (EPSG:4326). The first test is a fast filter
 in degrees. It is wide, so it does not lose a match below latitude 85°. The
-second test scales longitude by the cosine of the latitude where the features
-are nearest, and gives approximate metres. `<A scaled>` is
+second test scales longitude by the cosine of a latitude selected near where
+the features are nearest, and gives approximate metres. `<A scaled>` is
 `ST_Affine(A.geometry, k, 0, 0, 1, 0, 0)`; [Distance relations](distance.md#2-the-sql)
 shows how `k` is chosen.
 [Distance relations](distance.md) gives the method, the measurements and the sources.

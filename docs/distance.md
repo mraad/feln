@@ -44,8 +44,8 @@ AND CASE WHEN ST_NPoints(A.geometry) + ST_NPoints(B.geometry) > 10000
 ```
 
 `<A scaled>` is `ST_Affine(A.geometry, k, 0, 0, 1, 0, 0)` and `<B scaled>` uses
-the same `k`. `k` is the cosine of the latitude where the two features are
-nearest:
+the same `k`. `k` is the cosine of a selected latitude, chosen to be near
+where the two features are nearest (section 6 lists when it is not):
 
 ```sql
 k = cos(radians(CASE
@@ -65,8 +65,9 @@ k = cos(radians(CASE
    ranges). This needs only the bounding boxes. The shortest line in step 4
    nearly doubled the time of large polygon pairs. The poleward edge gives the
    smallest `k` in the range. When the nearest points are inside that range,
-   the measured distance is not too long, so the test can return extra pairs
-   but does not miss one. Section 6 gives the limits. (The middle of the
+   this scale does not make the distance longer, so the latitude choice adds
+   only extra pairs. The spherical approximation itself can still miss pairs
+   (section 6). (The middle of the
    range, used before, missed two parallel 50–60°N lines 5.56 km apart: at 55°
    they measured 6.38 km.)
 4. Else, `s` is the shortest line between the two features, scaled by the
