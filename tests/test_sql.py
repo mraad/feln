@@ -204,8 +204,11 @@ def test_prefilter_keeps_pairs_the_exact_test_accepts_near_85() -> None:
         ("withinDistance 5 km", set()),
     ],
 )
-def test_large_long_pair_uses_the_shared_latitude_range(relation: str, expected: set[int]) -> None:
-    # Both span > 0.1° and the pair has > 10,000 vertices: the scale comes from the middle of the
-    # shared latitude range (59.95°), no shortest line. True distance is about 5.56 km.
-    wells = [_dense(0, 50, 0, 60)]
-    assert _match(_sql(relation), wells, "LINESTRING(0.1 59.9, 0.1 60.1)") == expected
+@pytest.mark.parametrize("other", ["LINESTRING(0.1 59.9, 0.1 60.1)", "LINESTRING(0.1 50, 0.1 60)"])
+def test_large_long_pair_uses_the_shared_latitude_range(
+    relation: str, expected: set[int], other: str
+) -> None:
+    # Both span > 0.1° and the pair has > 10,000 vertices: the scale comes from the poleward edge
+    # of the shared latitude range, no shortest line. The nearest points are 5.56 km apart at 60°;
+    # the middle of a 50-60° shared range (55°) read 6.38 km.
+    assert _match(_sql(relation), [_dense(0, 50, 0, 60)], other) == expected

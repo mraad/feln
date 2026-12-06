@@ -151,8 +151,8 @@ FROM {table0} L
             return f"ST_DWithin({lhs_geom}, {rhs_geom}, {metres})"
 
         # Equirectangular: x scaled by cos(latitude where the pair is nearest), docs/distance.md § 2.
-        # The scale never depends on *metres*. shortcut: sphere not WGS84 (~0.1% extra matches at the
-        # boundary), no matches poleward of 85° or across ±180°; use a projected column with metric=True.
+        # The scale never depends on *metres*. shortcut: sphere not WGS84 (~0.1% wrong either way at the
+        # boundary), matches can be missed poleward of 85° and across ±180°; use metric=True there.
         a, b = lhs_geom, rhs_geom
         k0 = f"cos(radians(ST_Y(ST_Centroid({a}))))"
         first = f"ST_ShortestLine({_scale_x(a, k0)}, {_scale_x(b, k0)})"
@@ -160,9 +160,10 @@ FROM {table0} L
         near = (
             f"CASE WHEN ST_YMax({a}) - ST_YMin({a}) <= {_SHORT_SPAN} THEN ST_Y(ST_Centroid({a})) "
             f"WHEN ST_YMax({b}) - ST_YMin({b}) <= {_SHORT_SPAN} THEN ST_Y(ST_Centroid({b})) "
-            # large pairs: middle of the shared latitude range (bounding boxes only; the native
-            # shortest line nearly doubled their time)
-            f"WHEN {big} THEN (greatest(ST_YMin({a}), ST_YMin({b})) + least(ST_YMax({a}), ST_YMax({b}))) / 2 "
+            # large pairs: poleward edge of the shared latitude range, from bounding boxes only (the
+            # native shortest line nearly doubled their time); smallest k there, so no miss, some extras
+            f"WHEN {big} THEN greatest(abs(greatest(ST_YMin({a}), ST_YMin({b}))), "
+            f"abs(least(ST_YMax({a}), ST_YMax({b})))) "
             # one shortest-line call; ST_Centroid of a zero-length line is NULL, this midpoint is not
             f"ELSE ST_Y(ST_LineInterpolatePoint({first}, 0.5)) END"
         )

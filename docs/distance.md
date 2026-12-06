@@ -52,18 +52,22 @@ k = cos(radians(CASE
       WHEN ST_YMax(A.geometry) - ST_YMin(A.geometry) <= 0.1 THEN ST_Y(ST_Centroid(A.geometry))
       WHEN ST_YMax(B.geometry) - ST_YMin(B.geometry) <= 0.1 THEN ST_Y(ST_Centroid(B.geometry))
       WHEN ST_NPoints(A.geometry) + ST_NPoints(B.geometry) > 10000
-        THEN (greatest(ST_YMin(A.geometry), ST_YMin(B.geometry))
-              + least(ST_YMax(A.geometry), ST_YMax(B.geometry))) / 2
+        THEN greatest(abs(greatest(ST_YMin(A.geometry), ST_YMin(B.geometry))),
+                      abs(least(ST_YMax(A.geometry), ST_YMax(B.geometry))))
       ELSE ST_Y(ST_LineInterpolatePoint(s, 0.5)) END))
 ```
 
 1. If the primary spans 0.1° of latitude or less, use its latitude.
 2. Else, if the secondary spans 0.1° or less, use the secondary's latitude.
    The nearest point of the primary is within the distance of it.
-3. Else, if the pair has more than 10,000 vertices, use the middle of the
-   latitude range that both features share (or of the gap between their
+3. Else, if the pair has more than 10,000 vertices, use the poleward edge of
+   the latitude range that both features share (or of the gap between their
    ranges). This needs only the bounding boxes. The shortest line in step 4
-   nearly doubled the time of large polygon pairs.
+   nearly doubled the time of large polygon pairs. The poleward edge gives the
+   smallest `k` in the range, so the measured distance is never too long there:
+   the test can return extra pairs but does not miss one. (The middle of the
+   range, used before, missed two parallel 50–60°N lines 5.56 km apart: at 55°
+   they measured 6.38 km.)
 4. Else, `s` is the shortest line between the two features, scaled by the
    cosine of the primary's centroid latitude. Use the latitude of its midpoint
    (`ST_LineInterpolatePoint`; `ST_Centroid` of a zero-length line is NULL). The scale changes longitude only, so these latitudes are correct.
@@ -187,17 +191,27 @@ With the shortest line also for large pairs (no step 3), the last row took
 
 ## 6. Limits
 
-- The earth is a sphere, not the WGS84 ellipsoid. Expect about 0.1% extra
-  matches at the boundary.
+- The earth is a sphere, not the WGS84 ellipsoid. Near the boundary the
+  distance can be about 0.1% too short or too long, so a pair can be returned
+  or missed in error. Example: `POINT(0 0)` and `POINT(0 0.045)` are 4,976 m
+  apart on WGS84 and 5,004 m in the distance test, so a 5 km query misses
+  them. The 0.1% is a measurement on the catalogs here, not a bound.
 - One scale per pair, at the latitude where the features are nearest. Over
   long distances the latitude changes along the shortest line, so the error
   grows with the distance. Tens of kilometres are fine.
 - If both features are short (0.1° or less), the scale comes from the
-  primary's latitude, up to 0.05° from the nearest point. If one is short, from
+  primary's centroid, which is inside its bounding box: up to 0.1° from the
+  nearest point. If one is short, from
   its centroid, up to the distance from the nearest point.
-- Large long pairs (step 3) use the middle of the shared latitude range. That
-  is near the nearest points only when the shared range is narrow.
-- No matches poleward of latitude 85°.
+- Large long pairs (step 3) use the poleward edge of the shared latitude
+  range. Only extra matches are possible, and only when the shared range is
+  wide. The nearest points can be up to the distance outside that range; at
+  10 km and 60°N that moves `k` by about 0.3%.
+  On 1,000 ERGIS pairs of large fields at 10 km, the poleward edge and the
+  middle gave the same 418 matches in the same time (7.4 s and 7.5 s).
+- Poleward of latitude 85° matches can be missed: the prefilter radius is
+  correct only up to 85°. Matches there are still possible (two coincident
+  points at 86° pass both tests), so the results are incomplete, not empty.
 - No matches across ±180° longitude. Points at 179.99° and −179.99° are 2.2 km
   apart, but both tests see 359.98°. No catalog here comes near ±180°; the
   westernmost ERGIS feature is at −162.9°. A fix needs a second, shifted join.
@@ -263,10 +277,22 @@ other. Index the edges, or test a simpler shape first.
   all geometry types, and it is listed for DuckDB 2.0.1. Every feln caller
   would have to install a community extension. Its speed on very large
   polygons is not known. It was not installed or measured.
-- **Simplified shapes.** Simplify each row once in its `L` CTE. Accept a pair
-  when the simplified distance is clearly inside the threshold. Reject it when
-  it is clearly outside. Run the full distance test only between. The result stays
-  identical. Do this only if large polygon joins remain too slow.
+- **Simplified shapes.** Simplify each row once with `ST_Simplify` (tolerance
+  10% of the distance). Accept a pair when the simplified distance is at least
+  20% inside the threshold. Reject it when it is at least 20% outside. Run the
+  full distance test only between. In theory the result is identical. It was
+  measured on ERGIS (leases within 10 km of 40 fields, 2026-12-06) and it was
+  not identical:
+
+  | Fields | Exact test | Decision in the join `CASE` | Two steps (band only) |
+  | --- | --- | --- | --- |
+  | 10,000–30,000 vertices | 3,486 leases, 26.7 s | 3,348, 22.4 s | 1,286, 18.6 s |
+  | 40 largest | 17,716 leases, 797 s | 17,397, 765 s | 11,215, 691 s |
+
+  Both forms lost matches (2–4% with the `CASE`) and saved only 4–16% of the
+  time. The cause of the lost matches was not found. A smaller tolerance (2%)
+  and `ST_SimplifyPreserveTopology` kept more vertices and ran past the
+  10-minute limit on the 40 largest fields. feln does not simplify.
 
 ## 11. Sources
 
