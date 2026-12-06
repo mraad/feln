@@ -36,7 +36,7 @@ The result: a distance relation matched nearly every feature. On NorthSea, all
 For `withinDistance 5 km`, feln writes this join condition:
 
 ```sql
-ON ST_DWithin(A.geometry, B.geometry, 0.5159281485781282)
+ON ST_DWithin(A.geometry, B.geometry, 0.5159278955285939)
 AND CASE WHEN ST_NPoints(A.geometry) + ST_NPoints(B.geometry) > 10000
          THEN ST_Distance_GEOS(<A scaled>, <B scaled>)
          ELSE ST_Distance(<A scaled>, <B scaled>) END
@@ -54,7 +54,7 @@ k = cos(radians(CASE
       WHEN ST_NPoints(A.geometry) + ST_NPoints(B.geometry) > 10000
         THEN (greatest(ST_YMin(A.geometry), ST_YMin(B.geometry))
               + least(ST_YMax(A.geometry), ST_YMax(B.geometry))) / 2
-      ELSE (ST_Y(ST_StartPoint(s)) + ST_Y(ST_EndPoint(s))) / 2 END))
+      ELSE ST_Y(ST_LineInterpolatePoint(s, 0.5)) END))
 ```
 
 1. If the primary spans 0.1° of latitude or less, use its latitude.
@@ -65,8 +65,8 @@ k = cos(radians(CASE
    ranges). This needs only the bounding boxes. The shortest line in step 4
    nearly doubled the time of large polygon pairs.
 4. Else, `s` is the shortest line between the two features, scaled by the
-   cosine of the primary's centroid latitude. Use the mean latitude of its two
-   ends. The scale changes longitude only, so these latitudes are correct.
+   cosine of the primary's centroid latitude. Use the latitude of its midpoint
+   (`ST_LineInterpolatePoint`; `ST_Centroid` of a zero-length line is NULL). The scale changes longitude only, so these latitudes are correct.
 
 Before 2026-12-06 `k` always used the primary's centroid. A long primary then
 had the wrong scale away from its centre. A line from 50°N to 60°N against a

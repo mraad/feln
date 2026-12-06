@@ -138,8 +138,8 @@ in degrees (a per-row radius drops the R-tree spatial join to a nested loop) and
 an equirectangular test scaled at the latitude where the pair is nearest (a short
 shape's own latitude, else a first-pass `ST_ShortestLine`; the centroid scale missed
 pairs on long pipelines; above `_GEOS_VERTICES` the shared bbox latitude range instead,
-as the shortest line nearly doubled large pairs). The prefilter radius uses `_M_PER_DEG`,
-the distance test's own scale. No antimeridian handling (documented limit). `ST_ShortestLine` +
+as the shortest line nearly doubled large pairs). The prefilter radius uses `METERS_PER_DEGREE_AT_85`
+(`feln/units.py`, beside `METERS_PER_DEGREE`), the distance test's own scale. No antimeridian handling (documented limit). `ST_ShortestLine` +
 haversine was tried and lost about 10% of true matches at 60°N (wrong nearest
 points in raw degrees). Use no session `SET` (callers run the string on their own
 connection; spheroid/`ST_Transform` need `geometry_always_xy`). `metric=True` keeps

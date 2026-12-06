@@ -8,15 +8,17 @@ from layers_json.layers import Layer, Layers
 
 from .model import FELN, Relation, parse_relation
 from .sanitize import sanitize_identifier, sanitize_where_clause, table_ident
-from .units import to_meters
+from .units import METERS_PER_DEGREE, METERS_PER_DEGREE_AT_85, to_meters
 
-# Shortest metres per planar degree below |lat| 85 (one degree of longitude at 85°). Dividing by it
-# gives a constant radius in degrees that never drops a true match there, and a constant radius keeps
-# DuckDB's R-tree spatial join; a per-row radius falls back to a nested loop.
-_M_PER_DEG = 111_194.93  # one degree of arc on the mean-radius sphere (6,371,008.8 m)
-_M_PER_DEG_MIN = _M_PER_DEG * 0.0871557  # cos(85°), in the distance test's own scale
+# The prefilter radius is metres / METERS_PER_DEGREE_AT_85: constant, so DuckDB keeps its R-tree
+# spatial join (a per-row radius falls back to a nested loop), and wide enough below |lat| 85.
 _SHORT_SPAN = 0.1  # degrees of latitude: a shape this short is measured at its own latitude
 _GEOS_VERTICES = 10_000  # above this many vertices per pair, ST_Distance_GEOS beats ST_Distance
+
+
+def _scale_x(geom: str, k: str) -> str:
+    """*geom* with longitude multiplied by the SQL expression *k*."""
+    return f"ST_Affine({geom}, {k}, 0, 0, 1, 0, 0)"
 
 
 class FELNToDuckDB:
@@ -148,38 +150,29 @@ FROM {table0} L
         if self.metric:
             return f"ST_DWithin({lhs_geom}, {rhs_geom}, {metres})"
 
-        # Equirectangular: x scaled by cos(lat) so the nearest points and their distance are found in
-        # near-metric space (raw degrees pick wrong nearest points at 60°N). The latitude is where the
-        # nearest points are: a short shape's own latitude, else (both long, e.g. pipelines spanning
-        # 51-71°N) the mean latitude of a first-pass shortest line; scaling x leaves y unchanged.
-        # None of it depends on *metres*. shortcut: sphere not WGS84 (~0.1% extra matches at the
+        # Equirectangular: x scaled by cos(latitude where the pair is nearest), docs/distance.md § 2.
+        # The scale never depends on *metres*. shortcut: sphere not WGS84 (~0.1% extra matches at the
         # boundary), no matches poleward of 85° or across ±180°; use a projected column with metric=True.
-        def lat(g: str) -> str:
-            return f"ST_Y(ST_Centroid({g}))"
-
-        def span(g: str) -> str:
-            return f"(ST_YMax({g}) - ST_YMin({g}))"
-
-        k0 = f"cos(radians({lat(lhs_geom)}))"
-        first = f"ST_ShortestLine(ST_Affine({lhs_geom}, {k0}, 0, 0, 1, 0, 0), ST_Affine({rhs_geom}, {k0}, 0, 0, 1, 0, 0))"
-        big = f"ST_NPoints({lhs_geom}) + ST_NPoints({rhs_geom}) > {_GEOS_VERTICES}"
-        # Large pairs skip the native shortest line (it nearly doubled their time): the middle of the
-        # shared latitude range, or of the gap between the two ranges, from the bounding boxes only.
-        overlap = f"(greatest(ST_YMin({lhs_geom}), ST_YMin({rhs_geom})) + least(ST_YMax({lhs_geom}), ST_YMax({rhs_geom}))) / 2"
+        a, b = lhs_geom, rhs_geom
+        k0 = f"cos(radians(ST_Y(ST_Centroid({a}))))"
+        first = f"ST_ShortestLine({_scale_x(a, k0)}, {_scale_x(b, k0)})"
+        big = f"ST_NPoints({a}) + ST_NPoints({b}) > {_GEOS_VERTICES}"
         near = (
-            f"CASE WHEN {span(lhs_geom)} <= {_SHORT_SPAN} THEN {lat(lhs_geom)} "
-            f"WHEN {span(rhs_geom)} <= {_SHORT_SPAN} THEN {lat(rhs_geom)} "
-            f"WHEN {big} THEN {overlap} "
-            f"ELSE (ST_Y(ST_StartPoint({first})) + ST_Y(ST_EndPoint({first}))) / 2 END"
+            f"CASE WHEN ST_YMax({a}) - ST_YMin({a}) <= {_SHORT_SPAN} THEN ST_Y(ST_Centroid({a})) "
+            f"WHEN ST_YMax({b}) - ST_YMin({b}) <= {_SHORT_SPAN} THEN ST_Y(ST_Centroid({b})) "
+            # large pairs: middle of the shared latitude range (bounding boxes only; the native
+            # shortest line nearly doubled their time)
+            f"WHEN {big} THEN (greatest(ST_YMin({a}), ST_YMin({b})) + least(ST_YMax({a}), ST_YMax({b}))) / 2 "
+            # one shortest-line call; ST_Centroid of a zero-length line is NULL, this midpoint is not
+            f"ELSE ST_Y(ST_LineInterpolatePoint({first}, 0.5)) END"
         )
         k = f"cos(radians({near}))"
-        lhs, rhs = (f"ST_Affine({g}, {k}, 0, 0, 1, 0, 0)" for g in (lhs_geom, rhs_geom))
-        # Same distance either way; GEOS is ~3x faster on large polygons, ~1.3x slower on small ones
-        # (crossover between 3,700 and 26,000 vertices per pair, docs/distance.md).
+        lhs, rhs = _scale_x(a, k), _scale_x(b, k)
+        # Same distance either way; GEOS ~3x faster on large polygons, ~1.3x slower on small ones.
         distance = f"CASE WHEN {big} THEN ST_Distance_GEOS({lhs}, {rhs}) ELSE ST_Distance({lhs}, {rhs}) END"
         return (
-            f"ST_DWithin({lhs_geom}, {rhs_geom}, {metres / _M_PER_DEG_MIN!r}) "
-            f"AND {distance} * {_M_PER_DEG} <= {metres}"
+            f"ST_DWithin({a}, {b}, {metres / METERS_PER_DEGREE_AT_85!r}) "
+            f"AND {distance} * {METERS_PER_DEGREE} <= {metres}"
         )
 
     @staticmethod

@@ -281,7 +281,7 @@ catalog. It does not use a model, and it does not read the data.
        SELECT DISTINCT A.OBJECTID
        FROM L0 A
        JOIN L1 B
-       ON ST_DWithin(A.geometry, B.geometry, 0.5159281485781282)
+       ON ST_DWithin(A.geometry, B.geometry, 0.5159278955285939)
       AND CASE WHEN ST_NPoints(A.geometry) + ST_NPoints(B.geometry) > 10000
                THEN ST_Distance_GEOS(<A scaled>, <B scaled>)
                ELSE ST_Distance(<A scaled>, <B scaled>) END
