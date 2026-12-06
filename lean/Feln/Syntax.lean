@@ -1,4 +1,4 @@
-/-! FELN query syntax, as `scripts/export_pairs.py` writes it.
+/-! FELN query syntax, as `scripts/verdict.py` writes it.
 
 Names are already canonical when they arrive here: layer and column names lower-cased,
 `inside` folded into `within`, numeric literals and distances scaled to integers by one
