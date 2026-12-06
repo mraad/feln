@@ -135,7 +135,10 @@ so `3 nmi` became 3 m). `parse_relation` rejects negative, NaN and infinite
 distances. Geometry is EPSG:4326 degrees (the layers-json export contract,
 `sp_ref` says 4326), so `_dwithin` emits a constant-radius `ST_DWithin` prefilter
 in degrees (a per-row radius drops the R-tree spatial join to a nested loop) and
-an equirectangular test scaled at the primary's latitude. `ST_ShortestLine` +
+an equirectangular test scaled at the latitude where the pair is nearest (a short
+shape's own latitude, else a first-pass `ST_ShortestLine`; the centroid scale missed
+pairs on long pipelines). The prefilter radius uses `_M_PER_DEG`, the exact test's own
+scale. No antimeridian handling (documented limit). `ST_ShortestLine` +
 haversine was tried and lost about 10% of true matches at 60°N (wrong nearest
 points in raw degrees). Use no session `SET` (callers run the string on their own
 connection; spheroid/`ST_Transform` need `geometry_always_xy`). `metric=True` keeps

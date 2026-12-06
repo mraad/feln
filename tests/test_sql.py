@@ -114,7 +114,7 @@ def test_distance_is_geodesic_by_default_and_planar_when_metric() -> None:
     layers = [_layer("wells"), _layer("pipeline", "Polyline")]
     rel = [Relation(kind="withinDistance", distance=5.0, unit="kilometers")]
     geodesic = FELNToDuckDB()(layers, ["", ""], rel)
-    assert "ST_Affine(A.geometry, cos(radians(ST_Y(ST_Centroid(A.geometry))))" in geodesic
+    assert "ST_Affine(A.geometry, cos(radians(CASE WHEN" in geodesic
     assert "<= 5000.0" in geodesic
     assert "THEN ST_Distance_GEOS(" in geodesic and "ELSE ST_Distance(" in geodesic
     metric = FELNToDuckDB(geometry="geom_m", metric=True)(layers, ["", ""], rel)
@@ -176,3 +176,37 @@ def test_slanted_line_nearest_point_is_found_in_metric_space(
         layers=["Wells", "Pipeline"], where=["", ""], relations=[f"withinDistance {km} km"]
     )
     assert _run(feln_to_sql(query, catalog), line) == expected
+
+
+def _pair(sql: str, a: str, b: str) -> bool:
+    """True when the one-row primary *a* is returned against the one-row secondary *b*."""
+    duckdb = pytest.importorskip("duckdb")
+    con = duckdb.connect()
+    try:
+        con.execute("LOAD spatial")
+    except duckdb.Error:
+        pytest.skip("DuckDB spatial extension not installed")
+    con.execute(f"CREATE TABLE Wells AS SELECT 1 AS OBJECTID, '{a}'::GEOMETRY AS geometry")
+    con.execute(f"CREATE TABLE Pipeline AS SELECT 1 AS OBJECTID, '{b}'::GEOMETRY AS geometry")
+    return bool(con.execute(sql).fetchall())
+
+
+def _sql(relation: str) -> str:
+    catalog = Layers(layers=[_layer("Wells", "Polyline"), _layer("Pipeline")])
+    return feln_to_sql(
+        FELN(layers=["Wells", "Pipeline"], where=["", ""], relations=[relation]), catalog
+    )
+
+
+@pytest.mark.parametrize(
+    ("relation", "returned"),
+    [("withinDistance 6 km", True), ("notWithinDistance 6 km", False)],
+)
+def test_long_primary_is_measured_at_the_nearest_latitude(relation: str, returned: bool) -> None:
+    # 50-60°N line; the point is 5.56 km from its 60° end. At the 55° centroid scale it read 6.38 km.
+    assert _pair(_sql(relation), "LINESTRING(0 50, 0 60)", "POINT(0.1 60)") is returned
+
+
+def test_prefilter_keeps_pairs_the_exact_test_accepts_near_85() -> None:
+    # 4,998 m apart at 84.999°N; the prefilter once used 111,320 m per degree and dropped it.
+    assert _pair(_sql("withinDistance 5000 meters"), "POINT(0 84.999)", "POINT(0.5156 84.999)")

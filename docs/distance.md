@@ -36,25 +36,45 @@ The result: a distance relation matched nearly every feature. On NorthSea, all
 For `withinDistance 5 km`, feln writes this join condition:
 
 ```sql
-ON ST_DWithin(A.geometry, B.geometry, 0.515348494126613)
+ON ST_DWithin(A.geometry, B.geometry, 0.5159281485781282)
 AND CASE WHEN ST_NPoints(A.geometry) + ST_NPoints(B.geometry) > 10000
          THEN ST_Distance_GEOS(<A scaled>, <B scaled>)
          ELSE ST_Distance(<A scaled>, <B scaled>) END
     * 111194.93 <= 5000.0
 ```
 
-`<A scaled>` is `ST_Affine(A.geometry, k, 0, 0, 1, 0, 0)`, with
-`k = cos(radians(ST_Y(ST_Centroid(A.geometry))))`. `<B scaled>` uses the same
-`k`.
+`<A scaled>` is `ST_Affine(A.geometry, k, 0, 0, 1, 0, 0)` and `<B scaled>` uses
+the same `k`. `k` is the cosine of the latitude where the two features are
+nearest:
+
+```sql
+k = cos(radians(CASE
+      WHEN ST_YMax(A.geometry) - ST_YMin(A.geometry) <= 0.1 THEN ST_Y(ST_Centroid(A.geometry))
+      WHEN ST_YMax(B.geometry) - ST_YMin(B.geometry) <= 0.1 THEN ST_Y(ST_Centroid(B.geometry))
+      ELSE (ST_Y(ST_StartPoint(s)) + ST_Y(ST_EndPoint(s))) / 2 END))
+```
+
+1. If the primary spans 0.1° of latitude or less, use its latitude.
+2. Else, if the secondary spans 0.1° or less, use the secondary's latitude.
+   The nearest point of the primary is within the distance of it.
+3. Else, `s` is the shortest line between the two features, scaled by the
+   cosine of the primary's centroid latitude. Use the mean latitude of its two
+   ends. The scale changes longitude only, so these latitudes are correct.
+
+Before 2026-12-06 `k` always used the primary's centroid. A long primary then
+had the wrong scale away from its centre. A line from 50°N to 60°N against a
+point 5.56 km from its 60°N end measured 6.38 km.
 
 The condition has two parts:
 
 1. **Prefilter.** `ST_DWithin` in degrees, with a constant radius. The radius
-   is the distance divided by 9,702 m. That is the length of one degree of
-   longitude at latitude 85°, the shortest degree below 85°. Thus the
-   prefilter keeps every true match below latitude 85°.
-2. **Exact test.** Longitude is multiplied by the cosine of the latitude of
-   the primary feature. After that scale, one unit is about one degree of arc
+   is the distance divided by 9,691 m: 111,194.93 m times cos 85°, one degree
+   of longitude at latitude 85° in the scale of the exact test. For any `k` of
+   at least cos 85°, a pair that passes the exact test is no further apart in
+   raw degrees than this radius. Thus the prefilter keeps every pair that the
+   exact test accepts below latitude 85°. (An earlier radius used 111,320 m and
+   dropped pairs near 85°.)
+2. **Exact test.** Longitude is multiplied by `k`. After that scale, one unit is about one degree of arc
    in both directions. The planar distance times 111,194.93 m (one degree on a
    sphere of radius 6,371,008.8 m) gives metres.
 
@@ -91,6 +111,12 @@ geodesic distance.
 | NorthSea wells within 50 km of pipelines | 5,986 | 5,991 | 0 | 5 |
 | Polygon layer within 1 km of polygon layer (other catalog) | 225 | 225 | 0 | 0 |
 | 75,585 points within 10 km of 132 points (other catalog) | 75,584 | 75,584 | 0 | 0 |
+| NorthSea pipeline-well pairs within 5 km (pipelines are the primary) | 2,131 | 2,136 | 0 | 5 |
+| NorthSea pipeline-well pairs within 20 km | 10,210 | 10,231 | 0 | 21 |
+
+For the pipeline rows the reference is centred on each well, so it is exact
+for a point and a line. With the old centroid scale, 13 and 57 true pairs were
+missed.
 
 feln never missed a match. The extras are at the boundary. They come from the
 sphere radius: the reference uses the WGS84 ellipsoid.
@@ -137,15 +163,27 @@ lines, `ST_Distance_GEOS` is 1.3 to 1.7 times slower. All runs gave the same
 counts. The switch is at 10,000 vertices per pair (`_GEOS_VERTICES` in
 `feln/sql.py`).
 
+The nearest-latitude scale costs time only when both features are long (step
+3 in [The SQL](#2-the-sql)): NorthSea pipelines against discoveries took 3.71 s
+against 3.25 s with the centroid scale, and 3,000 ERGIS pairs with the largest
+fields took 6.20 s against 4.93 s. Point workloads did not change.
+
 `ST_DWithin_GEOS` ran out of memory on the large ERGIS polygons. feln does not use it.
 
 ## 6. Limits
 
 - The earth is a sphere, not the WGS84 ellipsoid. Expect about 0.1% extra
   matches at the boundary.
-- One scale per primary feature. The error grows with the distance and with
-  the latitude span of a feature. Tens of kilometres are fine.
+- One scale per pair, at the latitude where the features are nearest. Over
+  long distances the latitude changes along the shortest line, so the error
+  grows with the distance. Tens of kilometres are fine.
+- If both features are short (0.1° or less), the scale comes from the
+  primary's latitude, up to 0.05° from the nearest point. If one is short, from
+  its centroid, up to the distance from the nearest point.
 - No matches poleward of latitude 85°.
+- No matches across ±180° longitude. Points at 179.99° and −179.99° are 2.2 km
+  apart, but both tests see 359.98°. No catalog here comes near ±180°; the
+  westernmost ERGIS feature is at −162.9°. A fix needs a second, shifted join.
 - For long distances or polar data, use a projected column and `metric=True`.
 
 ## 7. Metric geometry columns
