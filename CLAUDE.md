@@ -167,7 +167,9 @@ to avoid generating spatial relations without geometry.
 
 ## Testing notes
 
-- NorthSea is the only named project referenced in this repository. Keep other
+- NorthSea, Naperville and ERGIS are the only projects named in this repository,
+  its commits and its pull requests. Never name other private projects; describe
+  their numbers generically ("another catalog"). Keep other
   projects' reports and derived artifacts in their respective project folders;
   shared code and regression cases remain catalog-independent.
 - Use `$HOME` in shell examples and `~` in descriptive paths; never commit

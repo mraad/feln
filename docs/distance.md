@@ -113,14 +113,15 @@ in less than 0.5 s.
 
 ### Large polygons
 
-One test catalog has polygon layers with 213 vertices on average and up to
-222,928 vertices. A distance join between two of its polygon layers is slow
-with every method. The old SQL (5000 "degrees") also timed out after 180 s.
+The ERGIS `Fields` layer has 48,622 polygons with 213 vertices on average and
+up to 222,928 vertices. A distance join between `Competitor_Leases` and
+`Fields` is slow with every method. The old SQL (5000 "degrees") also timed out after 180 s.
 Thus the cost is in the polygons, not in the prefilter.
 
 ### ST_Distance or ST_Distance_GEOS
 
-Same 1,500 candidate pairs per row, exact test only, best of two runs:
+ERGIS `Competitor_Leases` against `Fields`, grouped by field size. Same 1,500
+candidate pairs per row, exact test only, best of two runs:
 
 | Vertices per pair (median) | `ST_Distance` | `ST_Distance_GEOS` |
 | --- | --- | --- |
@@ -130,13 +131,13 @@ Same 1,500 candidate pairs per row, exact test only, best of two runs:
 | 3,700 | 0.101 s | 0.126 s |
 | 26,197 | 4.209 s | 1.266 s |
 
-On 3,000 pairs with the largest polygons (104,014 vertices on average),
+On 3,000 ERGIS pairs with the largest fields (104,014 vertices on average),
 `ST_Distance` took 14.4 s and `ST_Distance_GEOS` took 4.0 s. On points and
 lines, `ST_Distance_GEOS` is 1.3 to 1.7 times slower. All runs gave the same
 counts. The switch is at 10,000 vertices per pair (`_GEOS_VERTICES` in
 `feln/sql.py`).
 
-`ST_DWithin_GEOS` ran out of memory on the large polygons. feln does not use it.
+`ST_DWithin_GEOS` ran out of memory on the large ERGIS polygons. feln does not use it.
 
 ## 6. Limits
 
@@ -168,8 +169,21 @@ proofs need one property only: if `d ≤ e`, then within `d` implies within `e`
 Thus the Lean semantics did not change. A future change to the SQL must keep
 both parts monotone in the distance.
 
-The verdict was also checked against executed results. On NorthSea, 1,423
-gold and prediction pairs gave 0 broken claims with this SQL.
+The verdicts were also checked against executed results. Each pair is a query
+and a changed copy (or the same query twice). Both run on the project database,
+and the result sets must obey the verdict.
+
+| Project | Pairs | SQL | Checked on real rows | Not run (time or memory) | Broken claims |
+| --- | --- | --- | --- | --- | --- |
+| NorthSea | 1,423 | geodesic | 538 | 0 | 0 |
+| ERGIS | 1,286 | geodesic, before the GEOS switch | 543 | 129 | 0 |
+| Naperville | 1,349 | geodesic with the GEOS switch | 326 | 8 | 0 |
+
+The ERGIS queries that did not run are large polygon joins (see
+[Speed](#5-speed)). Of the 8 Naperville queries, 7 compare a FLOAT column that
+holds empty strings, and 1 meets three two-point polygons in
+`Structure_Boundary`; `intersects` alone fails on those rows, with any distance
+SQL.
 
 ## 9. Methods in the literature
 
