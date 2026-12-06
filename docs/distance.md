@@ -209,6 +209,9 @@ With the shortest line also for large pairs (no step 3), the last row took
   10 km and 60°N that moves `k` by about 0.3%.
   On 1,000 ERGIS pairs of large fields at 10 km, the poleward edge and the
   middle gave the same 418 matches in the same time (7.4 s and 7.5 s).
+  On 104 pairs of mid-size ERGIS fields (10,000–30,000 vertices each), both
+  rules agreed with the first-pass shortest line at 1, 5 and 10 km: no miss,
+  no extra. ERGIS lies near 28°N, where the scale changes slowly.
 - Poleward of latitude 85° matches can be missed: the prefilter radius is
   correct only up to 85°. Matches there are still possible (two coincident
   points at 86° pass both tests), so the results are incomplete, not empty.
@@ -290,7 +293,14 @@ other. Index the edges, or test a simpler shape first.
   | 40 largest | 17,716 leases, 797 s | 17,397, 765 s | 11,215, 691 s |
 
   Both forms lost matches (2–4% with the `CASE`) and saved only 4–16% of the
-  time. The cause of the lost matches was not found. A smaller tolerance (2%)
+  time. Cause: `ST_Simplify` drops parts smaller than the tolerance. All 40
+  mid-size fields lost parts (one went from 149 parts to 35), and all 169 pairs
+  rejected in error had a field that lost the part near the lease. The error
+  bound holds only for the parts that remain. 7,607 of 19,589 leases became
+  empty, and the two-step form dropped those pairs. Computing the scale from
+  the full shapes did not change the misses. A correct form must keep every
+  part, for example by simplifying each part on its own and keeping its
+  bounding box when it collapses. A smaller tolerance (2%)
   and `ST_SimplifyPreserveTopology` kept more vertices and ran past the
   10-minute limit on the 40 largest fields. feln does not simplify.
 
