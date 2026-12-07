@@ -8,7 +8,7 @@ from collections.abc import Callable, Iterable
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from .identical import identical
-from .units import to_meters
+from .units import exact_meters
 
 VALID_KINDS = {
     "intersects",
@@ -22,8 +22,6 @@ DISTANCE_KINDS = {"withinDistance", "notWithinDistance"}
 # DuckDB (and ArcGIS) treat these as the same predicate.
 KIND_ALIASES = {"inside": "within"}
 _KIND_INDEX = {k.lower(): k for k in VALID_KINDS}
-
-_DISTANCE_ABS_M = 0.01
 
 
 def canon_kind(kind: str) -> str:
@@ -53,13 +51,12 @@ class Relation(BaseModel):
             return False
         if canon_kind(self.kind) not in DISTANCE_KINDS:
             return True
-        metres_a = to_meters(self.distance, self.unit)
-        metres_b = to_meters(other.distance, other.unit)
+        # Exact, as in the Lean checker: a tolerance let FELN.same pass pairs it proves unequal.
+        metres_a = exact_meters(self.distance, self.unit)
+        metres_b = exact_meters(other.distance, other.unit)
         if metres_a is None or metres_b is None:
-            if abs(self.distance - other.distance) > 0.001:
-                return False
-            return self.unit.lower() == other.unit.lower()
-        return abs(metres_a - metres_b) <= _DISTANCE_ABS_M
+            return self.distance == other.distance and self.unit.lower() == other.unit.lower()
+        return metres_a == metres_b
 
 
 class FELN(BaseModel):

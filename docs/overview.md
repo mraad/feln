@@ -539,11 +539,13 @@ Example with the pair of section 8.3:
 ### 9.5 Proved verdict
 
 The four measurements above use the query text or one database. The proved
-verdict is true on every possible database.
+verdict is true on every database of the Lean model. DuckDB can differ from the
+model, for example when it rounds a `DOUBLE` literal
+([lean-verdict.md § 15.2](lean-verdict.md#152-limits-of-the-model)).
 
-<img src="img/verdict-levels.svg" width="640" alt="Exact match implies the proved verdict, and the proved verdict implies execution match">
+<img src="img/verdict-levels.svg" width="640" alt="Three levels from strict to lenient: exact match, proved verdict, execution match">
 
-| Verdict | Meaning on every database |
+| Verdict | Meaning on every database of the model |
 | --- | --- |
 | `equiv` | The prediction returns the same features as the reference. |
 | `subset` | The prediction returns no feature that the reference does not return. |

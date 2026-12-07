@@ -229,7 +229,7 @@ Measure different aspects separately:
   [proved verdict explainer](https://claude.ai/artifact/VzRpojFHehxwCTJXGPgPjc).
   You do not need to know Lean to read it.
 
-  <img src="docs/img/verdict-levels.svg" width="560" alt="Exact match implies the proved verdict, which implies execution match">
+  <img src="docs/img/verdict-levels.svg" width="560" alt="Three levels from strict to lenient: exact match, proved verdict, execution match">
 
 This also supports evaluating a regression model that predicts a numeric
 parameter such as a distance: measure numeric error, then compare the resulting

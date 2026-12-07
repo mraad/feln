@@ -74,11 +74,17 @@ Each measurement has a weak point.
 
 The proved verdict is between these two measurements.
 
-<img src="img/verdict-levels.svg" width="640" alt="Three levels: exact match implies the proved verdict, and the proved verdict implies execution match">
+<img src="img/verdict-levels.svg" width="640" alt="Three levels from strict to lenient: exact match, proved verdict, execution match">
 
-Exact match implies the same result on every database. The same result on
-every database implies an execution match. The opposite directions are not
-true.
+The three measurements relate as follows:
+
+- An exact match gives `equiv`. `FELN.same` and the exporter use the same
+  exact metres (`feln.units.exact_meters`). Before version 0.1.4,
+  `FELN.same` accepted distances that differ by up to 0.01 m, and an exact
+  match could get `superset`.
+- The checker proves its verdict for the model of section 9, not for DuckDB.
+  Section 15.2 gives the cases where the two differ. In these cases an
+  `equiv` pair can fail an execution match.
 
 Lean does **not** prove these statements:
 
@@ -290,8 +296,9 @@ Compare the verdict with exact match and with execution match.
 | Yes | Any | not `equiv` | The exporter or `FELN.same` is incorrect. | Record a defect. |
 | Any | No | `equiv` | The exporter, the SQL compiler or the proof model is incorrect. | Record a defect. |
 
-The last two lines must not occur. `tests/test_verdict.py` examines the first
-of them on generated queries.
+The line before the last must not occur. `tests/test_verdict.py` examines it
+on generated queries. The last line must not occur, except in the cases of
+section 15.2.
 
 Use `subset` and `superset` to divide model errors by direction. A model that
 gives many `superset` verdicts drops conditions. A model that gives many

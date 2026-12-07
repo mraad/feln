@@ -15,15 +15,15 @@
     <text x="120" y="146" font-size="13" fill="#a33">too strict</text>
     <text x="380" y="72" font-size="16" font-weight="bold">Proved verdict</text>
     <text x="380" y="96" font-size="13">same result on</text>
-    <text x="380" y="114" font-size="13">every database</text>
+    <text x="380" y="114" font-size="13">every Lean World</text>
     <text x="380" y="138" font-size="13">checker proved in Lean</text>
     <text x="380" y="158" font-size="13" fill="#2a7a3b">the target</text>
     <text x="640" y="80" font-size="16" font-weight="bold">Execution match</text>
     <text x="640" y="104" font-size="13">same feature IDs</text>
     <text x="640" y="126" font-size="13">on one database</text>
     <text x="640" y="146" font-size="13" fill="#a33">too lenient</text>
-    <text x="250" y="96" font-size="12">implies</text>
-    <text x="510" y="96" font-size="12">implies</text>
-    <text x="380" y="205" font-size="13" fill="#444">Each level implies the next level. No level implies the level before it.</text>
+    <text x="250" y="96" font-size="12">less strict</text>
+    <text x="510" y="96" font-size="12">less strict</text>
+    <text x="380" y="205" font-size="13" fill="#444">Each level is less strict than the level before it. The text gives the exceptions.</text>
   </g>
 </svg>
