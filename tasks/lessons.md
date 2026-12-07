@@ -1,1 +1,3 @@
 - Do not override pydantic v2 `BaseModel.__iter__` to yield children; it yields field pairs. Iterate `.layers`.
+- Reported a "0 broken" check without reading `not_executed` (668 of 1,349 Naperville pairs never ran: wrong database file). Read every skipped/errored count before quoting a pass.
+- Public text (commits, PRs, docs) may name NorthSea, Naperville and ERGIS only; grep the diff and message for any other private project name before every push or post.

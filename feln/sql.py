@@ -8,15 +8,32 @@ from layers_json.layers import Layer, Layers
 
 from .model import FELN, Relation, parse_relation
 from .sanitize import sanitize_identifier, sanitize_where_clause, table_ident
-from .units import to_meters
+from .units import METERS_PER_DEGREE, METERS_PER_DEGREE_AT_85, to_meters
+
+# The prefilter radius is metres / METERS_PER_DEGREE_AT_85: constant, so DuckDB keeps its R-tree
+# spatial join (a per-row radius falls back to a nested loop), and wide enough below |lat| 85.
+_SHORT_SPAN = 0.1  # degrees of latitude: a shape this short is measured at its own latitude
+_GEOS_VERTICES = 10_000  # above this many vertices per pair, ST_Distance_GEOS beats ST_Distance
+
+
+def _scale_x(geom: str, k: str) -> str:
+    """*geom* with longitude multiplied by the SQL expression *k*."""
+    return f"ST_Affine({geom}, {k}, 0, 0, 1, 0, 0)"
 
 
 class FELNToDuckDB:
-    """CTE chain: filtered L0..Ln, one join CTE per spatial relation, L0 rows in every J_i."""
+    """CTE chain: filtered L0..Ln, one join CTE per spatial relation, L0 rows in every J_i.
 
-    def __init__(self, objectid: str | None = None, geometry: str | None = None) -> None:
+    Geometry is EPSG:4326 longitude/latitude, the layers-json export contract, so distances are
+    spherical approximations in metres (docs/distance.md). Pass ``metric=True`` when the geometry column is already in metres (feln-dsl's ``geom_m``).
+    """
+
+    def __init__(
+        self, objectid: str | None = None, geometry: str | None = None, *, metric: bool = False
+    ) -> None:
         self.objectid = objectid or "OBJECTID"
         self.geometry = geometry or "geometry"
+        self.metric = metric
 
     def __call__(
         self,
@@ -59,14 +76,14 @@ class FELNToDuckDB:
                     )
                 continue
             if relation.kind == "notWithinDistance":
-                distance_m = self._distance_m(relation)
+                near = self._dwithin(f"A.{geometry}", f"B.{geometry}", self._distance_m(relation))
                 cte_parts.append(
                     f"J{i} AS (\n"
                     f"    SELECT A.{objectid}\n"
                     f"    FROM L0 A\n"
                     f"    WHERE NOT EXISTS (\n"
                     f"        SELECT 1 FROM L{i + 1} B\n"
-                    f"        WHERE ST_DWithin(A.{geometry}, B.{geometry}, {distance_m})\n"
+                    f"        WHERE {near}\n"
                     f"    )\n"
                     f")"
                 )
@@ -124,9 +141,40 @@ FROM {table0} L
             case "within" | "inside":
                 return f"ST_Within({lhs_geom}, {rhs_geom})"
             case "withinDistance":
-                return f"ST_DWithin({lhs_geom}, {rhs_geom}, {self._distance_m(relation)})"
+                return self._dwithin(lhs_geom, rhs_geom, self._distance_m(relation))
             case _:
                 raise ValueError(f"Unknown relation kind: {relation.kind}")
+
+    def _dwithin(self, lhs_geom: str, rhs_geom: str, metres: float) -> str:
+        """Distance test in metres. Both parts grow with *metres*, as ``dwithin_mono`` in lean/ assumes."""
+        if self.metric:
+            return f"ST_DWithin({lhs_geom}, {rhs_geom}, {metres})"
+
+        # Equirectangular: x scaled by cos(a latitude selected near where the pair is nearest), docs/distance.md § 2.
+        # The scale never depends on *metres*. shortcut: sphere not WGS84 (~0.1% wrong either way at the
+        # boundary), matches can be missed poleward of 85° and across ±180°; use metric=True there.
+        a, b = lhs_geom, rhs_geom
+        k0 = f"cos(radians(ST_Y(ST_Centroid({a}))))"
+        first = f"ST_ShortestLine({_scale_x(a, k0)}, {_scale_x(b, k0)})"
+        big = f"ST_NPoints({a}) + ST_NPoints({b}) > {_GEOS_VERTICES}"
+        near = (
+            f"CASE WHEN ST_YMax({a}) - ST_YMin({a}) <= {_SHORT_SPAN} THEN ST_Y(ST_Centroid({a})) "
+            f"WHEN ST_YMax({b}) - ST_YMin({b}) <= {_SHORT_SPAN} THEN ST_Y(ST_Centroid({b})) "
+            # large pairs: poleward edge of the shared latitude range, from bounding boxes only (the
+            # native shortest line nearly doubled their time); smallest k there; wide ranges err, docs/distance.md § 6
+            f"WHEN {big} THEN greatest(abs(greatest(ST_YMin({a}), ST_YMin({b}))), "
+            f"abs(least(ST_YMax({a}), ST_YMax({b})))) "
+            # one shortest-line call; ST_Centroid of a zero-length line is NULL, this midpoint is not
+            f"ELSE ST_Y(ST_LineInterpolatePoint({first}, 0.5)) END"
+        )
+        k = f"cos(radians({near}))"
+        lhs, rhs = _scale_x(a, k), _scale_x(b, k)
+        # Same distance either way; GEOS ~3x faster on large polygons, ~1.3x slower on small ones.
+        distance = f"CASE WHEN {big} THEN ST_Distance_GEOS({lhs}, {rhs}) ELSE ST_Distance({lhs}, {rhs}) END"
+        return (
+            f"ST_DWithin({a}, {b}, {metres / METERS_PER_DEGREE_AT_85!r}) "
+            f"AND {distance} * {METERS_PER_DEGREE} <= {metres}"
+        )
 
     @staticmethod
     def _distance_m(relation: Relation) -> float:
@@ -143,6 +191,7 @@ def feln_to_sql(
     st_as: str | None = None,
     geometry: str | None = None,
     objectid: str | None = None,
+    metric: bool = False,
 ) -> str:
     """Resolve *feln* against *catalog* and return DuckDB SQL."""
     resolved: list[Layer] = []
@@ -151,7 +200,7 @@ def feln_to_sql(
         if layer is None:
             raise ValueError(f"unknown layer {name!r}")
         resolved.append(layer)
-    return FELNToDuckDB(objectid=objectid, geometry=geometry)(
+    return FELNToDuckDB(objectid=objectid, geometry=geometry, metric=metric)(
         resolved,
         list(feln.where),
         [parse_relation(r) for r in feln.relations],

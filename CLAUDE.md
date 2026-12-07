@@ -132,7 +132,24 @@ the spatial join; a no-op plus a non-empty secondary WHERE is an error
 never `NOT ST_DWithin` inside an inner join. Distances go through
 `feln.units.to_meters`; an unknown unit raises (it used to be read as meters,
 so `3 nmi` became 3 m). `parse_relation` rejects negative, NaN and infinite
-distances. `sanitize_where_clause` is an AST allowlist (comparisons, AND/OR/NOT,
+distances. Geometry is EPSG:4326 degrees (the layers-json export contract,
+`sp_ref` says 4326), so `_dwithin` emits a constant-radius `ST_DWithin` prefilter
+in degrees (a per-row radius drops the R-tree spatial join to a nested loop) and
+an equirectangular test scaled at a selected latitude near where the pair is nearest (a short
+shape's own latitude, else a first-pass `ST_ShortestLine`; the centroid scale missed
+pairs on long pipelines; above `_GEOS_VERTICES` the poleward edge of the shared bbox latitude range instead (the middle missed parallel lines; wide ranges still err, docs/distance.md § 6),
+as the shortest line nearly doubled large pairs). The prefilter radius uses `METERS_PER_DEGREE_AT_85`
+(`feln/units.py`, beside `METERS_PER_DEGREE`), the distance test's own scale. No antimeridian handling (documented limit). `ST_ShortestLine` +
+haversine was tried and lost about 10% of true matches at 60°N (wrong nearest
+points in raw degrees). Use no session `SET` (callers run the string on their own
+connection; spheroid/`ST_Transform` need `geometry_always_xy`). `metric=True` keeps
+plain `ST_DWithin` for metric columns; feln-dsl's guard passes it for `geom_m`.
+Both parts must stay monotone in the distance (`dwithin_mono` in lean/). The
+distance test switches to `ST_Distance_GEOS` above `_GEOS_VERTICES` (10,000) vertices per
+pair: same values, ~3x faster on large polygons, ~1.3x slower on small ones;
+`ST_DWithin_GEOS` ran out of memory. `docs/distance.md` holds the measurements and
+sources; change it with `_dwithin`.
+`sanitize_where_clause` is an AST allowlist (comparisons, AND/OR/NOT,
 LIKE/ILIKE, IN, BETWEEN, IS NULL, literal casts, unqualified columns), not a
 keyword blocklist: no functions, subqueries, or `LIMIT`/`ORDER BY` riding in a
 WHERE. Pass `columns` to also pin column names; feln-dsl's guard does. Every
@@ -154,7 +171,9 @@ to avoid generating spatial relations without geometry.
 
 ## Testing notes
 
-- NorthSea is the only named project referenced in this repository. Keep other
+- NorthSea, Naperville and ERGIS are the only projects named in this repository,
+  its commits and its pull requests. Never name other private projects; describe
+  their numbers generically ("another catalog"). Keep other
   projects' reports and derived artifacts in their respective project folders;
   shared code and regression cases remain catalog-independent.
 - Use `$HOME` in shell examples and `~` in descriptive paths; never commit

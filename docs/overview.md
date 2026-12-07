@@ -128,8 +128,8 @@ A relation goes from a primary feature to the features of one secondary layer.
 | `intersects` | One secondary feature touches or crosses it. | `ST_Intersects` |
 | `within` or `inside` | It is inside one secondary feature. | `ST_Within` |
 | `contains` | One secondary feature is inside it. | `ST_Contains` |
-| `withinDistance <n> <unit>` | One secondary feature is at a distance ≤ n. | `ST_DWithin` |
-| `notWithinDistance <n> <unit>` | No secondary feature is at a distance ≤ n. | `NOT EXISTS` with `ST_DWithin` |
+| `withinDistance <n> <unit>` | One secondary feature is at a distance ≤ n metres (spherical approximation). | `ST_DWithin` prefilter, then an equirectangular distance |
+| `notWithinDistance <n> <unit>` | No secondary feature is at a distance ≤ n metres (spherical approximation). | `NOT EXISTS` with the same test |
 | `""` (empty text) | Always. The package makes no spatial join. | none |
 
 Notes:
@@ -281,7 +281,11 @@ catalog. It does not use a model, and it does not read the data.
        SELECT DISTINCT A.OBJECTID
        FROM L0 A
        JOIN L1 B
-       ON ST_DWithin(A.geometry, B.geometry, 5000.0)
+       ON ST_DWithin(A.geometry, B.geometry, 0.5159278955285939)
+      AND CASE WHEN ST_NPoints(A.geometry) + ST_NPoints(B.geometry) > 10000
+               THEN ST_Distance_GEOS(<A scaled>, <B scaled>)
+               ELSE ST_Distance(<A scaled>, <B scaled>) END
+          * 111194.93 <= 5000.0
    )
    SELECT
        L.OBJECTID
@@ -291,7 +295,14 @@ catalog. It does not use a model, and it does not read the data.
 
 The SQL has one filtered table for each layer (`L0`, `L1`). It has one join
 for each relation (`J0`). The last SELECT returns the IDs of the primary
-layer. The distance `5 kilometers` became `5000.0` metres.
+layer. The distance `5 kilometers` became `5000.0` metres. The geometry is
+longitude and latitude in degrees (EPSG:4326). The first test is a fast filter
+in degrees. It is wide, so it does not lose a match below latitude 85°. The
+second test scales longitude by the cosine of a latitude selected near where
+the features are nearest, and gives approximate metres. `<A scaled>` is
+`ST_Affine(A.geometry, k, 0, 0, 1, 0, 0)`; [Distance relations](distance.md#2-the-sql)
+shows how `k` is chosen.
+[Distance relations](distance.md) gives the method, the measurements and the sources.
 
 | Option | Effect |
 | --- | --- |

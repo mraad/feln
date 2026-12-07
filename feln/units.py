@@ -2,6 +2,13 @@
 
 from __future__ import annotations
 
+import math
+
+# One degree of arc on the mean-radius sphere (6,371,008.8 m), the scale of the distance test.
+METERS_PER_DEGREE = 111_194.93
+# One degree of longitude at 85°, the shortest planar degree the prefilter allows for.
+METERS_PER_DEGREE_AT_85 = METERS_PER_DEGREE * math.cos(math.radians(85))
+
 METERS_PER: dict[str, float] = {
     "m": 1.0,
     "meter": 1.0,
