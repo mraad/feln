@@ -130,6 +130,7 @@ Obey these rules when you read a verdict:
 | Query syntax | `lean/Feln/Syntax.lean` | Definitions |
 | Query meaning | `lean/Feln/Semantics.lean` | Definitions |
 | Checker and proofs | `lean/Feln/Verdict.lean` | Proved |
+| Guarantees as error counts | `lean/Feln/Guarantees.lean` | Proved |
 | Command-line program | `lean/Main.lean` | Trusted (JSON reader only) |
 | Prediction script | `scripts/predict.py` | Calls the exporter |
 
@@ -540,6 +541,23 @@ Lean proves these theorems in `lean/Feln/Verdict.lean`. `W` is any database.
 
 The three last theorems are the contract of the checker.
 
+`lean/Feln/Guarantees.lean` states the contract as cells of a confusion
+matrix. `fs` is any finite list of features: all rows of a database, a
+sample or a page.
+
+| Theorem | Statement |
+| --- | --- |
+| `subset_no_false_pos` | If the verdict is `subset`, the false-positive count over `fs` is 0. |
+| `superset_no_false_neg` | If the verdict is `superset`, the false-negative count over `fs` is 0. |
+| `equiv_no_errors` | If the verdict is `equiv`, the two counts are 0. |
+| `example_3km_in_5km` | "Within 3 km of a field" against "within 5 km of a field" gives `subset`. |
+| `firstRow_breaks_subset` | With `ORDER BY … LIMIT 1`, a `subset` prediction can return a feature that the reference does not return. |
+
+The last theorem marks the edge of the guarantee. The guarantee is about full
+results. It is not about a page or a first row. A FELN query has no `LIMIT`
+and no `ORDER BY`: `sanitize_where_clause` rejects them
+(`tests/test_sanitize.py`). Thus the result of a FELN query is a full result.
+
 ```lean
 theorem verdict_equiv {gold pred : Query} (h : verdict gold pred = .equiv) (p : W.Feat) :
     pred.result W p ↔ gold.result W p
@@ -737,6 +755,11 @@ All examples use this reference. They are the cases of `tests/test_verdict.py`.
 
 ### 15.1 Limits of the checker
 
+- A verdict is about full results. It does not apply to a page or to the
+  first rows of a result (`firstRow_breaks_subset`).
+- Treat `unknown` as not verified. If a proof is an acceptance criterion,
+  a person must examine each `unknown` pair.
+
 - The checker is not complete. Many true relations get `unknown`.
 - The checker compares only `<`, `<=`, `>`, `>=` and `BETWEEN` by value.
 - The checker compares all other tests by text. `status = 'A'` and
@@ -767,6 +790,10 @@ These parts are trusted and not proved:
 - The exporter rules of section 12.
 - The agreement between `Semantics.lean` and `feln/sql.py`.
 - The JSON reader of Lean.
+
+`tests/test_verdict_execution.py` examines these trusted parts together. It
+runs each proved pair as SQL on random DuckDB databases and compares the
+result sets with the verdict.
 
 If `feln/sql.py` changes how a relation becomes SQL, change
 `Semantics.lean` in the same commit.
@@ -814,6 +841,7 @@ real database obeys the law.
 | --- | --- | --- |
 | `tests/test_properties.py` | Identity, symmetry, limits 0 to 1, and no effect of the secondary sequence, for `same`, `structural`, `partial` and `cost`. 300 generated queries. | No |
 | `tests/test_verdict.py` | The examples of section 14. Also: each of 200 generated pairs where `FELN.same` is true gets `equiv`. | Yes |
+| `tests/test_verdict_execution.py` | Translation validation: 448 generated pairs on 3 random DuckDB databases. Each proved `equiv`, `subset` and `superset` must hold on the real results. | Yes |
 | `tests/test_predict.py` | The summary counts the verdicts. | No |
 
 `tests/test_verdict.py` skips its tests when the checker is not built.
@@ -854,7 +882,9 @@ real database obeys the law.
 | `lean/Feln.lean` | Imports the three modules. |
 | `lean/Feln/Syntax.lean` | `Op`, `Atom`, `Where`, `Kind`, `Sec`, `Query`. |
 | `lean/Feln/Semantics.lean` | `World`, `Op.sem`, `Atom.eval`, `Where.eval`, `Kind.sem`, `Sec.hit`, `Sec.sat`, `Query.result`. |
-| `lean/Feln/Verdict.lean` | `Atom.imp`, `Where.dnf`, `Where.imp`, `Kind.imp`, `Sec.imp`, `Query.sub`, `verdict`, and all theorems. |
+| `lean/Feln/Verdict.lean` | `Atom.imp`, `Where.dnf`, `Where.imp`, `Kind.imp`, `Sec.imp`, `Query.sub`, `verdict`, and the soundness theorems. |
+| `lean/Feln/Guarantees.lean` | `falsePos`, `falseNeg`, the error-count theorems, the 3 km example and the `LIMIT` counterexample. |
+| `tests/test_verdict_execution.py` | Translation validation of proved verdicts on DuckDB. |
 | `lean/Main.lean` | The JSON reader and the command-line program. |
 | `scripts/verdict.py` | The exporter: `export`, `verdicts`, and a command-line program. |
 | `scripts/predict.py` | Adds `verdict` to each row and to each group of the summary. |

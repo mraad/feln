@@ -100,6 +100,12 @@ Graded literal comparison must retain unary minus (`x > -5` is not `x > 5`).
 it. `Feln/Verdict.lean` holds the checker and `verdict_equiv` /
 `verdict_subset` / `verdict_superset`; keep it free of `sorry` and new axioms
 (`#print axioms` shows only `propext`, `Classical.choice`, `Quot.sound`).
+`Feln/Guarantees.lean` restates them as zero false-positive / false-negative
+counts and proves that `LIMIT` breaks them (`firstRow_breaks_subset`): the
+guarantee is about full results, which is one reason `LIMIT`/`ORDER BY` must
+stay out of `_ALLOWED_NODES`. `tests/test_verdict_execution.py` is translation
+validation of the trusted path: every proved verdict on generated pairs must hold
+on DuckDB results; a failure is an exporter, SQL or `Semantics.lean` defect.
 
 What Lean proves is the checker. What it does not prove is
 `scripts/verdict.py`, which turns SQL text into checker input and is trusted:
