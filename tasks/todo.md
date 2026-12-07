@@ -13,9 +13,8 @@ gold/pred pair, proved sound in Lean, beside the existing exact / partial / exec
 
 ## Open findings (not fixed here)
 
-- `FELN.same` is order-dependent when two secondaries share a layer name and their distances
-  differ by less than the 1 cm tolerance: the tolerance is not transitive, so greedy `pair_up`
-  can miss a full matching. Reproduced by hand; never seen in generated or model output.
+- ~~`FELN.same` is order-dependent under the 1 cm distance tolerance~~: fixed in 0.1.4,
+  distances now compare exactly (`feln.units.exact_meters`), which is transitive.
 - The checker has no "provably different" verdict; a witness database would need a model finder.
 
 # S2 spherical distance (behind a flag)

@@ -138,6 +138,7 @@ The exporter does these conversions:
 Obey these rules when you read a verdict:
 
 - `unknown` is not an error. It tells you that the checker found no proof.
+  If a proof is an acceptance criterion, a person must examine the pair.
 - `subset` permits P = R. It does not tell you that P is smaller.
 - The checker has no verdict "different". It never proves that two
   queries differ.
@@ -241,6 +242,20 @@ Read the first theorem as follows:
 - If the verdict is `equiv`, then `p` is in the result of the prediction
   exactly when `p` is in the result of the reference.
 
+`lean/Feln/Guarantees.lean` states the same contract as confusion-matrix
+cells. For any list of features (all rows, a sample or a page):
+
+- `subset` gives a false-positive count of 0 (`subset_no_false_pos`).
+- `superset` gives a false-negative count of 0 (`superset_no_false_neg`).
+- `equiv` gives 0 for both counts (`equiv_no_errors`).
+- Lean also checks the 3 km against 5 km example: the verdict is `subset`
+  (`example_3km_in_5km`).
+
+The guarantee is about full results. With `ORDER BY … LIMIT 1`, a `subset`
+prediction can return a well that the reference does not return. Lean proves
+this counterexample too (`firstRow_breaks_subset`). A FELN query cannot hold
+`LIMIT` or `ORDER BY`: the WHERE allowlist rejects them.
+
 A `World` has only three laws:
 
 1. "Less than" is transitive.
@@ -279,7 +294,16 @@ meaning of the SQL. In these cases they do not:
   `feln/sql.py` uses a float product. The two can differ in the last digit.
 - The model has no NaN value and does not know the column types.
 
-### 8.2 Not complete
+### 8.2 Validation of the trusted parts
+
+`tests/test_verdict_execution.py` runs the trusted path end to end. It makes
+448 query pairs and 3 random DuckDB databases. For each proved verdict, it runs
+the two queries and compares the result sets. In a run on 2026-12-07 it
+examined 390 `equiv`, 297 `subset` and 645 `superset` results. All held. When
+the exporter was changed on purpose to drop `notWithinDistance`, the test
+failed on the first such pair.
+
+### 8.3 Not complete
 
 The checker is also not **complete**. Many true relations get `unknown`.
 These are examples:
@@ -289,7 +313,7 @@ These are examples:
   `x > 5 AND x < 3`.
 - The checker does not relate `intersects`, `within` and `withinDistance`.
 
-### 8.3 Outside the proof
+### 8.4 Outside the proof
 
 Lean does not prove these statements:
 
