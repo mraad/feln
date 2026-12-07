@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+from fractions import Fraction
 
 # One degree of arc on the mean-radius sphere (6,371,008.8 m), the scale of the distance test.
 METERS_PER_DEGREE = 111_194.93
@@ -34,3 +35,11 @@ def to_meters(distance: float, unit: str) -> float | None:
     if factor is None:
         return None
     return distance * factor
+
+
+def exact_meters(distance: float, unit: str) -> Fraction | None:
+    """*distance* in metres as an exact decimal product; the Lean exporter uses this value too."""
+    factor = METERS_PER.get(unit.strip().lower())
+    if factor is None:
+        return None
+    return Fraction(repr(distance)) * Fraction(repr(factor))

@@ -56,7 +56,7 @@ Until now I had two ways to say that a prediction is right.
 
 I wanted something between the two: "these two queries return the same features on *every* database". A test cannot tell me that. A test looks at one database. A proof can.
 
-<img src="https://raw.githubusercontent.com/mraad/feln/main/docs/img/verdict-levels.svg" width="640" alt="Exact match implies the proved verdict, and the proved verdict implies execution match">
+<img src="https://raw.githubusercontent.com/mraad/feln/main/docs/img/verdict-levels.svg" width="640" alt="Three levels from strict to lenient: exact match, proved verdict, execution match">
 
 ## The proved verdict
 

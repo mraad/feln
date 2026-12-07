@@ -29,7 +29,7 @@ from sqlglot import exp
 from feln import FELN
 from feln.identical import DIALECT, normalize_where, parse_where
 from feln.model import canon_kind, parse_relation
-from feln.units import METERS_PER
+from feln.units import exact_meters
 
 BINARY = pathlib.Path(__file__).parent.parent / "lean" / ".lake" / "build" / "bin" / "feln-verdict"
 _OPS = {exp.LT: "lt", exp.LTE: "le", exp.GT: "gt", exp.GTE: "ge"}
@@ -91,7 +91,9 @@ def _query(feln: FELN) -> dict:
                 raise ValueError("no-op relation with a filter")
             continue  # no join: the layer does not constrain the result
         if "Distance" in kind:
-            metres = Fraction(repr(relation.distance)) * Fraction(repr(METERS_PER[relation.unit]))
+            metres = exact_meters(relation.distance, relation.unit)
+            if metres is None:
+                raise ValueError(f"unknown unit {relation.unit!r}")
             kind = {"dwithin": {"d": metres}}
         secs.append(
             {

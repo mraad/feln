@@ -77,3 +77,12 @@ def test_same_pairs_duplicate_secondaries_by_filter() -> None:
     a = FELN(layers=["P", "W", "W"], where=["", "x = 1", "x = 2"], relations=["within", "within"])
     b = FELN(layers=["P", "W", "W"], where=["", "x = 2", "x = 1"], relations=["within", "within"])
     assert a.same(b)
+
+
+def test_same_distance_is_exact() -> None:
+    # The Lean checker compares exact metres; a tolerance made same() pass a proved superset.
+    five = Relation(kind="withinDistance", distance=5.0, unit="m")
+    assert not five.same(Relation(kind="withinDistance", distance=5.0005, unit="m"))
+    assert Relation(kind="withinDistance", distance=1.0, unit="mile").same(
+        Relation(kind="withinDistance", distance=1609.34, unit="m")
+    )
