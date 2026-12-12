@@ -97,3 +97,53 @@ def test_same_is_always_proved_equivalent_on_generated_queries() -> None:
         assert a.same(b)
         pairs.append((a.model_dump(), b.model_dump()))
     assert set(verdicts(pairs)) == {"equiv"}
+
+
+def test_catalog_guards(catalog):
+    def query(where):
+        return {"layers": ["Wells"], "where": [where], "relations": []}
+
+    invalid = [
+        query("MEDIUM = 'GAS'"),
+        query("DEPTH > 0 LIMIT 1"),
+        query("") | {"layers": ["Missing"]},
+    ]
+    assert verdicts([(q, q) for q in invalid], catalog=catalog) == ["unknown"] * len(invalid)
+    pairs = [
+        (query("depth > 100"), query("depth >= 100.5")),
+        (query("depth > 100"), query("depth between 100.000000000000001 and 200")),
+        (query("name > 2"), query("name > 3")),
+        (query("depth > 0.1"), query("depth > 0.1")),
+    ]
+    assert verdicts(pairs, catalog=catalog) == ["subset", "unknown", "unknown", "equiv"]
+
+
+def test_proof_dependencies():
+    import subprocess
+
+    names = [
+        "verdict_equiv",
+        "verdict_subset",
+        "verdict_superset",
+        "equiv_no_errors",
+        "subset_no_false_pos",
+        "superset_no_false_neg",
+    ]
+    source = "import Feln\n" + "".join(f"#print axioms Feln.{name}\n" for name in names)
+    output = subprocess.run(
+        ["lake", "env", "lean", "--stdin"],
+        cwd=BINARY.parents[3],
+        input=source,
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout
+    for name in names:
+        line = next(line for line in output.splitlines() if line.startswith(f"'Feln.{name}' "))
+        if "does not depend on any axioms" not in line:
+            assert line.endswith("]"), line
+            assert set(line.split("[", 1)[1][:-1].split(", ")) <= {
+                "propext",
+                "Classical.choice",
+                "Quot.sound",
+            }, line

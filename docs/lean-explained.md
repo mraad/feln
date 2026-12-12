@@ -1,379 +1,440 @@
-# Lean in FELN: an introduction
+# Use Lean to check FELN queries
 
-This page explains why FELN uses Lean and what Lean proves. It is for
-engineers who do not know Lean. [lean-verdict.md](lean-verdict.md) gives
-the full rules.
+**Start with one question.** If a user asks for wells within 5 km of a
+pipeline, can a query with a 3 km limit return an extra well?
 
-## Contents
+No, if all other conditions stay the same. Every well within 3 km is also
+within 5 km. The query can miss a well at 4 km. The FELN checker reports
+`subset` for this pair.
 
-1. [Terms](#1-terms)
-2. [The problem](#2-the-problem)
-3. [What Lean is](#3-what-lean-is)
-4. [What the checker does](#4-what-the-checker-does)
-5. [The four verdicts](#5-the-four-verdicts)
-6. [How the checker decides](#6-how-the-checker-decides)
-7. [What Lean proves](#7-what-lean-proves)
-8. [What Lean does not prove](#8-what-lean-does-not-prove)
-9. [Try it](#9-try-it)
-10. [Summary](#10-summary)
+Lean checks the proof of this rule. The checker applies the rule to each
+query pair. You can use the checker without writing Lean code.
 
-## 1. Terms
+## Choose a task
 
-This page uses each term with one meaning only.
-
-| Term | Meaning |
+| Task | Section |
 | --- | --- |
-| FELN query | A JSON object with `layers`, `where` and `relations`. It selects features from a GIS catalog. |
-| Reference | The FELN query that a person approved. Code calls it `gold`. |
-| Prediction | The FELN query that a model made. Code calls it `pred`. |
-| Result | The set of features of the primary layer (`layers[0]`) that a query returns. |
-| R, P | The result of the reference, the result of the prediction. |
-| Checker | The Lean program `feln-verdict`. It compares two FELN queries. |
-| Exporter | The Python module `scripts/verdict.py`. It converts FELN queries into checker input. |
-| Verdict | The output of the checker: `equiv`, `subset`, `superset` or `unknown`. |
-| Proof | An argument that Lean examined step by step and accepted. |
+| Understand the result | [Read a verdict](#read-a-verdict) |
+| Install the checker | [Build the checker](#build-the-checker) |
+| Compare three queries without an AI model | [Try NorthSea](#try-northsea) |
+| Check a generated request | [Check the text](#check-the-text) |
+| Run a prediction test | [Measure a model](#measure-a-model) |
+| Test a boundary in DuckDB | [Check the SQL](#check-the-sql) |
+| Review generated code | [Check a code change](#check-a-code-change) |
+| Investigate a disagreement | [Find the cause](#find-the-cause) |
+| Inspect the proof rules | [Technical reference](lean-verdict.md) |
 
-## 2. The problem
+## What the checker receives
 
-A model changes a request into a FELN query. You must decide if the
-prediction is correct. FELN had two methods before Lean:
+A **request** is a sentence. A **query** is a FELN object. Each query has
+three lists. The first layer supplies the result. Each additional layer
+sets a condition on the first layer.
 
-- **Exact match.** Compare the text of the two queries after normalization.
-- **Execution match.** Run the two queries on one database. Compare the
-  feature IDs.
+| Term | Meaning in this guide | Field |
+| --- | --- | --- |
+| Catalog | A description of the layers, fields, codes and units | `Layers.json` |
+| Reference | The query that defines the expected result | `gold` |
+| Prediction | The query that the system must check | `pred` |
+| Pair | One reference and one prediction for the same request | One input line |
+| Result | The set of primary features that pass all conditions | Usually a set of `OBJECTID` values in SQL |
+| Verdict | The relation that the checker could establish | `verdict` |
 
-Each method has a weak point.
+<img src="img/verdict-pipeline.svg" width="660" alt="The Python exporter converts two FELN queries to one checker input. The Lean checker returns a verdict.">
 
-- Exact match is too strict. `depth > 100` and `100 < DEPTH` have different
-  text. They select the same features on every database.
-- Execution match is too lenient. Two different queries can return the
-  same features on one database. That database did not contain a feature
-  that shows the difference.
+*Figure 1. The proof covers the decision inside the checker. Tests cover the Python exporter.*
 
-The question that you must answer is this: *do the two queries return the
-same features on every possible database?* A test cannot answer it,
-because you cannot test every database. A proof can answer it, for a model
-of a database (section 7).
+The generator writes the target query in `meta`. The prediction script copies
+this object to `gold`. This copy does not establish that the request is clear.
+A reviewer must check the reference before using it to measure model accuracy.
 
-<img src="img/verdict-levels.svg" width="600" alt="Three levels from strict to lenient: exact match, proved verdict, execution match">
+### What Lean proves
 
-*Figure 1. Exact match is the strictest method. Execution match is the
-most lenient. The proved verdict is between them.*
+Lean is a programming language with a proof checker. A **theorem** states a
+property of a function. A **proof** shows why the property follows from the
+definitions and assumptions. The Lean kernel checks the proof.
 
-The three methods relate as follows:
+The FELN project defines a model of a database called `World`. For example,
+the model requires a distance test to keep a match when the radius increases.
+The theorem applies to every database that satisfies the model.
 
-- An exact match gives `equiv`. Before version 0.1.4, `FELN.same` accepted
-  distances that differ by up to 0.01 m, and this was not true. Now
-  `FELN.same` and the checker compare the same exact metres.
-- `equiv` does not give an exact match. `depth > 100` and `100 < DEPTH` are
-  `equiv`, but their text is different.
-- The verdict is proved for the Lean model of a database. DuckDB can differ
-  from the model (section 8.1). Then an `equiv` pair can fail an execution
-  match.
+The build checks the general proof once. The executable then compares many
+pairs. It does not train a model, read the request or run SQL.
 
-## 3. What Lean is
+| Component | Function | How to check it |
+| --- | --- | --- |
+| [Syntax](../lean/Feln/Syntax.lean) | Defines the input types | Compare the types with the exported JSON. |
+| [Semantics](../lean/Feln/Semantics.lean) | Defines when a feature belongs to a result | Review the definitions against the intended query rules. |
+| [Verdict](../lean/Feln/Verdict.lean) | Checks containment in both directions | Build the proofs of the decision rules. |
+| [Guarantees](../lean/Feln/Guarantees.lean) | Relates containment to error counts | Check the theorems and the first-row counterexample. |
+| [Main](../lean/Main.lean) | Reads the input and prints one verdict per pair | Run an integration test. |
+| [Exporter](../scripts/verdict.py) | Converts FELN to checker input | Compare a known pair with its expected verdict. |
+| [SQL compiler](../feln/sql.py) | Converts a FELN query to DuckDB SQL | Execute the SQL on controlled data. |
 
-Lean 4 is a programming language and a proof checker.
+## Read a verdict
 
-- You write functions in Lean, as in other functional languages.
-- You also write **theorems**. A theorem is a statement about your
-  functions, for example "this function never returns a wrong answer".
-- You write a **proof** for each theorem.
-- The Lean compiler examines each proof. If a step is not correct, the
-  build fails.
+Let **R** be the reference result. Let **P** be the prediction result.
+A false positive (FP) is a feature in P only. A false negative (FN) is a
+feature in R only.
 
-Thus a successful build is a proof check. If `lake build` completes, every
-theorem in the project is true.
+<img src="img/verdict-sets.svg" width="660" alt="Equal sets have no errors. A subset has no false positives. A superset has no false negatives. Unknown gives no guarantee.">
 
-Lean has one escape: the word `sorry`. It accepts a theorem without a proof.
-The FELN checker contains no `sorry` and adds no axioms. It uses only the
-three standard axioms of Lean (`propext`, `Classical.choice`, `Quot.sound`).
+*Figure 2. The solid line marks R. The dashed line marks P.*
 
-The FELN Lean project is small. It has about 340 lines in four files and no
-library dependencies. The file `lean/lean-toolchain` pins Lean 4.36.0.
+| Verdict | Guarantee in the model | Example with a 5 km reference |
+| --- | --- | --- |
+| `equiv` | P = R. Both error counts are zero. | 5,000 m |
+| `subset` | P ⊆ R. The FP count is zero. | 3 km |
+| `superset` | R ⊆ P. The FN count is zero. | 8 km |
+| `unknown` | No guarantee. Check the input before you interpret the result. | A different primary layer |
 
-| File | Content |
+A one-way proof permits equal results. For example, a database can have
+no wells between 3 km and 5 km. The two limits then give the same result.
+
+**Use full results.** A row limit can change the comparison. Suppose the
+reference returns IDs 1 and 2. The prediction returns only ID 2. If each
+query returns only its first ID in ascending order, the results are 1 and 2.
+The full prediction is a subset. The two first rows do not have that relation.
+
+### How the checker handles a filter
+
+<img src="img/verdict-interval.svg" width="640" alt="Depth greater than or equal to 100.5 implies depth greater than 100. The reverse implication fails at 100.25.">
+
+*Figure 3. The open circle excludes 100. The closed circle includes 100.5.*
+
+In NorthSea, `water_depth` gives water depth in meters. The figure uses
+“depth” as a short label. A depth of 100.25 passes `water_depth > 100`.
+It fails `water_depth >= 100.5`. A SQL NULL passes neither comparison.
+
+| Change to the prediction | Possible effect on the result |
 | --- | --- |
-| `lean/Feln/Syntax.lean` | The shape of a query: tests, filters, relations, layers. |
-| `lean/Feln/Semantics.lean` | The meaning of a query: which features it returns from a database. |
-| `lean/Feln/Verdict.lean` | The checker and its theorems. |
-| `lean/Main.lean` | The command-line program. It reads JSON and prints verdicts. |
-
-## 4. What the checker does
-
-The checker gets a reference and a prediction. It returns one verdict.
-
-<img src="img/verdict-pipeline.svg" width="600" alt="Data flow: pair, exporter, checker input, checker, verdict">
-
-*Figure 2. The exporter converts the pair. The checker gives the verdict.
-Lean proves the checker. Lean does not prove the exporter.*
-
-The data flows in four steps:
-
-1. The exporter reads the reference and the prediction.
-2. The exporter writes one JSON line of checker input.
-3. The checker reads the line.
-4. The checker prints the verdict.
-
-The exporter does these conversions:
-
-- It changes layer names and column names to lower case.
-- It changes each distance to metres.
-- It changes `BETWEEN` into two comparisons.
-- It keeps each test that it cannot compare by value as text.
-
-## 5. The four verdicts
-
-<img src="img/verdict-sets.svg" width="600" alt="Four verdicts shown as sets: equiv, subset, superset, unknown">
-
-*Figure 3. The four verdicts. Each statement is true on every Lean `World`.*
-
-| Verdict | Statement on every Lean `World` | Meaning for a model |
-| --- | --- | --- |
-| `equiv` | P = R | The prediction is correct. |
-| `subset` | P is inside R | No false positives. The prediction can be too narrow. |
-| `superset` | R is inside P | No false negatives. The prediction can be too wide. |
-| `unknown` | Nothing is proved | Use the other methods. |
-
-Obey these rules when you read a verdict:
-
-- `unknown` is not an error. It tells you that the checker found no proof.
-  If a proof is an acceptance criterion, a person must examine the pair.
-- `subset` permits P = R. It does not tell you that P is smaller.
-- The checker has no verdict "different". It never proves that two
-  queries differ.
-
-## 6. How the checker decides
-
-The checker uses one question two times: *does every feature in the result
-of query A also occur in the result of query B?* It asks the question for
-prediction-inside-reference. Then it asks it for reference-inside-prediction.
-
-| Prediction inside reference | Reference inside prediction | Verdict |
-| --- | --- | --- |
-| yes | yes | `equiv` |
-| yes | no | `subset` |
-| no | yes | `superset` |
-| no | no | `unknown` |
-
-To answer the question, the checker compares the parts of the two queries.
-
-### 6.1 The primary layer
-
-The primary layers must have the same name. If not, the verdict is
-`unknown`.
-
-### 6.2 Numeric tests
-
-The checker compares `<`, `<=`, `>`, `>=` and `BETWEEN` by value. For
-example, `depth >= 100.5` forces `depth > 100`.
-
-<img src="img/verdict-interval.svg" width="600" alt="Number line: depth >= 100.5 is inside depth > 100">
-
-*Figure 4. Every value that obeys `depth >= 100.5` also obeys `depth > 100`.*
-
-The checker does not use integer steps. It does not claim that `x > 5`
-forces `x >= 6`. That is true only for integer columns, and the checker
-does not know the column types.
-
-The checker compares all other tests by text. Examples are `=`, `LIKE`,
-`IN` and `IS NULL`.
-
-### 6.3 Filters with AND and OR
-
-The checker changes each filter into an OR of groups. Each group is an AND
-of tests. Lean proves that this form has the same meaning as the filter.
-Then the checker makes sure that each group of one filter forces one group
-of the other filter.
-
-A filter with more AND conditions selects fewer features. A filter with
-more OR alternatives selects more features.
-
-### 6.4 Secondary layers and relations
-
-A secondary layer filters the primary features through a spatial relation.
-
-- `withinDistance 3 km` is inside `withinDistance 5 km`. A smaller distance
-  gives fewer matches.
-- `notWithinDistance 2 mile` is inside `notWithinDistance 1 mile`. A larger
-  "not within" distance removes more features. The direction is opposite.
-- `intersects`, `contains` and `within` match only the same kind.
-
-The sequence of secondary layers has no effect.
-
-### 6.5 Examples
-
-These pairs ran through the checker on 2026-12-07. All use this reference:
-
-```json
-{"layers": ["Wells", "Fields"],
- "where": ["depth > 100 AND status = 'OPEN'", ""],
- "relations": ["withinDistance 5 km"]}
-```
-
-| Change in the prediction | Verdict | Cause |
-| --- | --- | --- |
-| `100 < DEPTH AND status = 'OPEN'`, `withinDistance 5000 meters` | `equiv` | Letter case, operand order and units have no effect. |
-| `depth >= 100.5 AND status = 'OPEN'`, `withinDistance 3 km` | `subset` | The filter is narrower, and the distance is smaller. |
-| `depth > 100` | `superset` | The condition on `status` is missing. |
-| `height > 100 AND status = 'OPEN'` | `unknown` | A different column. |
-
-## 7. What Lean proves
-
-Lean proves that the checker is **sound**: each verdict that it gives is
-true on every Lean `World`. A `World` is the Lean model of a database. These are the three main theorems in
-`lean/Feln/Verdict.lean`:
-
-```lean
-theorem verdict_equiv {gold pred : Query} (h : verdict gold pred = .equiv) (p : W.Feat) :
-    pred.result W p ↔ gold.result W p
-
-theorem verdict_subset {gold pred : Query} (h : verdict gold pred = .subset) (p : W.Feat) :
-    pred.result W p → gold.result W p
-
-theorem verdict_superset {gold pred : Query} (h : verdict gold pred = .superset) (p : W.Feat) :
-    gold.result W p → pred.result W p
-```
-
-Read the first theorem as follows:
-
-- `W` is any `World`.
-- `p` is any feature.
-- If the verdict is `equiv`, then `p` is in the result of the prediction
-  exactly when `p` is in the result of the reference.
-
-`lean/Feln/Guarantees.lean` states the same contract as confusion-matrix
-cells. For any list of features (all rows, a sample or a page):
-
-- `subset` gives a false-positive count of 0 (`subset_no_false_pos`).
-- `superset` gives a false-negative count of 0 (`superset_no_false_neg`).
-- `equiv` gives 0 for both counts (`equiv_no_errors`).
-- Lean also checks the 3 km against 5 km example: the verdict is `subset`
-  (`example_3km_in_5km`).
-
-The guarantee is about full results. With `ORDER BY … LIMIT 1`, a `subset`
-prediction can return a well that the reference does not return. Lean proves
-this counterexample too (`firstRow_breaks_subset`). A FELN query cannot hold
-`LIMIT` or `ORDER BY`: the WHERE allowlist rejects them.
-
-A `World` has only three laws:
-
-1. "Less than" is transitive.
-2. A larger number literal has a larger value.
-3. If two features are within distance d, they are also within any larger
-   distance.
-
-The model has no other laws for geometry. Fewer laws permit more worlds.
-Thus a theorem for all worlds is also true for each real database that the
-model describes correctly. Section 8.1 gives the cases where DuckDB and the
-model differ.
-
-## 8. What Lean does not prove
-
-Lean proves the checker only. Some parts stay trusted. Tests examine
-these parts:
-
-- The exporter `scripts/verdict.py`, which includes the SQL parser (sqlglot)
-  and the unit table.
-- The agreement between `Semantics.lean` and the SQL that `feln/sql.py`
-  writes.
-- The JSON reader in `Main.lean`.
-
-### 8.1 From the model to DuckDB
-
-A verdict applies to DuckDB only when the exporter and the model keep the
-meaning of the SQL. In these cases they do not:
-
-- The model reads a literal at its decimal value. DuckDB rounds a `DOUBLE`
-  literal. For reference `x > CAST(9007199254740992 AS DOUBLE)` and
-  prediction `x >= CAST(9007199254740993 AS DOUBLE)`, the verdict is
-  `subset`. DuckDB rounds the two literals to the same value. A row at that
-  value matches only the prediction, so the prediction is not inside the
-  reference.
-- The model computes a distance in metres as an exact product.
-  `feln/sql.py` uses a float product. The two can differ in the last digit.
-- The model has no NaN value and does not know the column types.
-
-### 8.2 Validation of the trusted parts
-
-`tests/test_verdict_execution.py` runs the trusted path end to end. It makes
-448 query pairs and 3 random DuckDB databases. For each proved verdict, it runs
-the two queries and compares the result sets. In a run on 2026-12-07 it
-examined 390 `equiv`, 297 `subset` and 645 `superset` results. All held. When
-the exporter was changed on purpose to drop `notWithinDistance`, the test
-failed on the first such pair.
-
-### 8.3 Not complete
-
-The checker is also not **complete**. Many true relations get `unknown`.
-These are examples:
-
-- `status = 'A'` and `status IN ('A')` have different text.
-- The checker does not find a filter that is never true, for example
-  `x > 5 AND x < 3`.
-- The checker does not relate `intersects`, `within` and `withinDistance`.
-
-### 8.4 Outside the proof
-
-Lean does not prove these statements:
-
-- A model is accurate.
-- A reference agrees with the request text.
-
-A person approves the reference. A held-out dataset measures the model.
-
-## 9. Try it
-
-Do these steps from the repository root.
-
-1. Install the Lean version manager.
+| Add a condition with `AND` | Remove features. |
+| Add an alternative with `OR` | Add features. |
+| Reduce the radius of `withinDistance` | Remove features. |
+| Reduce the radius of `notWithinDistance` | Add features. |
+| Change the order of secondary layers with their filters and relations | Keep the same result. |
+
+For a negative distance test, a match excludes a well. A pipeline at 4 km
+excludes the well at a 5 km limit. It does not exclude the well at a 3 km
+limit. This explains the change in direction.
+
+## Build the checker
+
+These commands use macOS, a shell, `uv` and the repository root.
+The project pins the Lean version in [lean-toolchain](../lean/lean-toolchain).
+Elan selects the toolchain. Lake builds the executable.
+
+1. Install Elan if it is absent.
 
    ```bash
    brew install elan-init
    ```
 
-2. Go to the Lean directory.
+2. Install the Python dependencies.
 
    ```bash
-   cd lean
+   uv sync --extra dev
    ```
 
 3. Build the checker.
 
    ```bash
-   lake build
+   (cd lean && lake build)
    ```
 
-   The last line shows `Build completed successfully`. All proofs are now
-   checked.
-
-4. Go back to the repository root.
+4. Check the dependencies of the six main theorems.
 
    ```bash
-   cd ..
+   uv run pytest -q tests/test_verdict.py -k proof_dependencies
    ```
 
-5. Get the verdict for one pair.
+The expected result is one passed test. A skipped test does not verify the
+proof dependencies. The executable must exist at
+`lean/.lake/build/bin/feln-verdict`. Repeat the build after a Lean source change.
+
+## Try NorthSea
+
+This example needs the NorthSea catalog. It does not need a model server or
+access to the source features.
+
+> Find oil wells within 5 kilometers of gas pipelines.
+
+1. Set the catalog path in the current shell.
 
    ```bash
-   uv run python -c "
-   from scripts.verdict import verdicts
-   gold = {'layers': ['Wells', 'Fields'], 'where': ['depth > 100', ''], 'relations': ['withinDistance 5 km']}
-   pred = {'layers': ['Wells', 'Fields'], 'where': ['depth > 100', ''], 'relations': ['withinDistance 3 km']}
-   print(verdicts([(gold, pred)]))"
+   export CATALOG="$HOME/Documents/ArcGIS/Projects/NorthSea/Layers.json"
    ```
 
-   The output is `['subset']`.
+2. Check the reference against the catalog.
 
-To get verdicts for a file of predictions, see section 7 of
-[lean-verdict.md](lean-verdict.md).
+   | Request text | FELN field | Expected value |
+   | --- | --- | --- |
+   | wells | `layers[0]` | `Wells` |
+   | oil | `where[0]` | `content_type = 1` |
+   | pipelines | `layers[1]` | `Pipelines` |
+   | gas | `where[1]` | `PipelinesType = 2` |
+   | within 5 kilometers | `relations[0]` | `withinDistance 5 km` |
 
-## 10. Summary
+3. Run the comparison from the repository root.
 
-| Question | Answer |
+```bash
+uv run python - <<'PY'
+import os
+from feln import Layers
+from scripts.verdict import verdicts
+
+catalog = Layers.load(os.environ["CATALOG"])
+gold = {
+    "layers": ["Wells", "Pipelines"],
+    "where": ["content_type = 1", "PipelinesType = 2"],
+    "relations": ["withinDistance 5 km"],
+}
+distances = ["5000 m", "3 km", "8 km"]
+pairs = [(gold, gold | {"relations": [f"withinDistance {d}"]}) for d in distances]
+print(verdicts(pairs, catalog=catalog))
+PY
+```
+
+4. Compare the output with the expected sequence.
+
+   ```text
+   ['equiv', 'subset', 'superset']
+   ```
+
+The order of the output follows the order of the input pairs. Reversing
+`gold` and `pred` reverses the meaning of the two containment verdicts.
+
+## Check the text
+
+The generator selects the query conditions before it joins the phrases.
+The same choices supply the text and the FELN object. The SQL compiler
+uses the FELN object. A second model pass is optional.
+
+1. Generate 100 examples.
+
+   ```bash
+   uv run feln generate "$CATALOG" --seed 0 --alias-suffix --normalize --sql \
+     -n 100 -o examples.jsonl
+   ```
+
+2. Display the first record.
+
+   ```bash
+   head -n 1 examples.jsonl | python3 -m json.tool
+   ```
+
+3. Compare `text` with `meta` using the checks below.
+
+   | Check | Example of a defect |
+   | --- | --- |
+   | Returned feature | The request asks for wells. The first layer is pipelines. |
+   | Field | The text says well depth. The field measures water depth. |
+   | Boundary | The text says “less than”. The operator is `<=`. |
+   | Unit | The request uses miles. The relation uses the same number in kilometers. |
+   | Negative condition | The text says “no pipeline”. The query requires a match. |
+   | Scope | The request puts the pipeline inside a discovery. The query puts the well there. |
+   | Date | “After 2020” must exclude all of 2020. |
+   | Text match | “Starts with” requires a trailing wildcard. A leading wildcard changes the test. |
+
+4. Compare `meta` with the compiled `sql`.
+
+For three layers, each spatial test starts at the primary layer. For a
+negative distance test, look for `NOT EXISTS`. A distance threshold in
+degrees can be a preliminary filter. The [distance guide](distance.md)
+explains the second test in meters.
+
+## Measure a model
+
+Use an approved model endpoint. The prediction script sends catalog details,
+example pairs and request text to the endpoint. Keep private data on an
+authorized system.
+
+1. Set `BASE_URL` to the endpoint URL that ends in `/v1`.
+2. Set `MODEL` to the model name on that endpoint.
+3. Run the prediction script.
+
+   ```bash
+   uv run python scripts/predict.py examples.jsonl "$CATALOG" \
+     --base-url "$BASE_URL" --model "$MODEL" -n 90 -o predictions.jsonl
+   ```
+
+4. Inspect the first prediction.
+
+   ```bash
+   head -n 1 predictions.jsonl | python3 -m json.tool
+   ```
+
+5. Inspect the group results.
+
+   ```bash
+   python3 -m json.tool predictions.summary.json
+   ```
+
+The script reserves one example per layer count for the prompt. It excludes
+these examples from the sample. The prediction receives the request text
+without the target for that record.
+
+| Field | Interpretation |
 | --- | --- |
-| Why Lean? | Tests cannot cover every database. A proof covers every Lean `World`. |
-| What does Lean prove? | Each verdict of the checker is true on every Lean `World`, the model of a database. |
-| What stays trusted? | The exporter, the SQL parser, and the match between the Lean model and DuckDB. Section 8.1 lists where they differ. |
-| What does `unknown` mean? | Nothing was proved. It is not an error and not a miss. |
-| Is Lean necessary to use FELN? | No. Without the checker, all other functions operate. |
+| `valid` | The prediction passed the FELN, compiler and catalog checks. |
+| `error` | The reason for a failed prediction or validation check. |
+| `exact` | The result of `FELN.same`. This test uses normalized queries. |
+| `partial` | A structural score from 0 to 1. It does not measure the fraction of matching rows. |
+| `verdict` | The result of the comparison when the checker is available. |
+| `groups.all.verdict` | Counts by verdict in the summary file. |
+
+A model can reconstruct an incorrect reference from ambiguous text. Review
+a sample of successful pairs as well as disagreements. Keep the original
+text when you test a paraphrase. A literal check cannot detect a lost
+negation if all numbers and quoted values stay the same.
+
+### Check saved predictions again
+
+Use this command after a checker change. It does not contact the model.
+
+```bash
+uv run python scripts/verdict.py predictions.jsonl --catalog "$CATALOG" -o checked.jsonl
+```
+
+Each line needs `gold` and `pred`. The output retains the input fields and
+updates `verdict`. It does not recompute the prediction scores. The printed
+table uses the existing `exact` field. An absent field counts as false.
+
+## Check the SQL
+
+This test uses the NorthSea field names and synthetic coordinates in meters.
+It creates two tables in memory. The connection closes at the end of the
+test. The test does not read or change the project database.
+
+**Use `metric=True` only for coordinates in meters.** NorthSea exports can
+use longitude and latitude in degrees. The default compiler handles that
+case. The metric test isolates the inclusive distance boundary.
+
+1. Install the DuckDB spatial extension if it is absent.
+
+   ```bash
+   uv run python -c "import duckdb; duckdb.execute('INSTALL spatial')"
+   ```
+
+2. Review the expected results.
+
+   | Well ID | Distance to the gas pipeline | Well type | 5 km reference | 3 km prediction |
+   | --- | ---: | --- | --- | --- |
+   | 1 | 3,000 m | Oil | Include | Include |
+   | 2 | 4,999 m | Oil | Include | Exclude |
+   | 3 | 5,000 m | Oil | Include | Exclude |
+   | 4 | 5,001 m | Oil | Exclude | Exclude |
+   | 5 | 100 m | NULL | Exclude | Exclude |
+
+3. Run the boundary test.
+
+```bash
+uv run python - <<'PY'
+import os
+import duckdb
+from feln import FELN, Layers, feln_to_sql
+
+catalog = Layers.load(os.environ["CATALOG"])
+with duckdb.connect() as db:
+    db.execute("LOAD spatial")
+    db.execute("""
+        CREATE TABLE Wells AS
+        SELECT id AS OBJECTID, code AS content_type, ST_Point(x, 0) AS geometry
+        FROM (VALUES (1, 1, 3000), (2, 1, 4999), (3, 1, 5000),
+                     (4, 1, 5001), (5, NULL, 100)) AS w(id, code, x)
+    """)
+    db.execute("""
+        CREATE TABLE Pipelines AS
+        SELECT 10 AS OBJECTID, 2 AS PipelinesType,
+               ST_GeomFromText('LINESTRING(0 -10, 0 10)') AS geometry
+    """)
+    for km, expected in [(5, {1, 2, 3}), (3, {1})]:
+        query = FELN(layers=["Wells", "Pipelines"],
+                     where=["content_type = 1", "PipelinesType = 2"],
+                     relations=[f"withinDistance {km} km"])
+        sql = feln_to_sql(query, catalog, metric=True)
+        ids = {row[0] for row in db.execute(sql).fetchall()}
+        print(km, sorted(ids))
+        assert ids == expected
+PY
+```
+
+4. Compare the two lists of IDs.
+
+   ```text
+   5 [1, 2, 3]
+   3 [1]
+   ```
+
+ID 3 tests equality at the boundary. ID 5 tests SQL NULL. The prediction
+misses IDs 2 and 3. It adds no IDs. This result agrees with `subset` for
+these rows. The test does not establish the result for every database.
+
+### Why a decimal can change a verdict
+
+Consider a `DOUBLE` value of 100. The reference uses `water_depth > 100`.
+The prediction uses `water_depth >= 100.000000000000001`.
+
+| Check | Result | Reason |
+| --- | --- | --- |
+| Model-only comparison | `subset` | The decimal threshold exceeds 100. |
+| DuckDB execution | Only the prediction selects the row. | Conversion to `DOUBLE` rounds the threshold to 100. |
+| Catalog comparison | `unknown` | The exporter cannot use the decimal as an exact binary threshold. |
+
+The exporter treats the last comparison as an **opaque test**. The checker
+can match the same test in both queries. It cannot order this threshold
+against another threshold. See [export rules](lean-verdict.md#12-the-exporter).
+
+## Check a code change
+
+Use this procedure when a person or an AI assistant changes a decision rule.
+A proof applies to the statement that the developer wrote. A weak statement
+can pass the build and miss the intended requirement.
+
+1. Write the intended rule in one sentence.
+2. Write a pair that must satisfy the rule.
+3. Write a pair that would expose a reversed implication.
+4. Review the definition of the result in `Semantics.lean`.
+5. Implement the decision rule in `Verdict.lean`.
+6. Prove the implication for a single feature.
+7. Build the checker.
+8. Add a Python test for the exported pair.
+9. Add a DuckDB test for the boundary.
+10. Run the test suite.
+
+    ```bash
+    uv run pytest -q -rs
+    ```
+
+11. Inspect the list of skipped tests.
+
+For example, a change to positive distance containment must handle the
+negative case in reverse. The following example gives a coding assistant a test case.
+
+> Add a test for a prediction with a 3 km exclusion radius and a reference
+> with a 5 km exclusion radius. Expect `superset`. Use a well 4 km from one
+> matching pipeline as the witness. Keep the definition of distance fixed.
+
+A **witness** is a specific example that shows the difference. This well
+passes the prediction and fails the reference.
+
+Do not use `sorry` to finish a proof. A new assumption about `World` changes
+the scope of the guarantee. Review such a change separately. The
+[verification workflow](../.github/workflows/verify.yml) builds Lean before
+it runs the Python tests.
+
+## Find the cause
+
+| Observation | First check | Next action |
+| --- | --- | --- |
+| No `verdict` field | Does the checker executable exist? | Build the checker. |
+| `valid` is false | What does `error` report? | Correct the input or the prediction. |
+| `valid` is true and the verdict is `unknown` | Does the reference use valid catalog fields? | Inspect casts and unsupported predicates. |
+| `exact` is false and the verdict is `equiv` | Are the units or operand order different? | Compare the normalized filters. |
+| `subset` has an extra ID | Did both queries use the same database snapshot? | Isolate the first extra ID. |
+| `superset` has a missing ID | Did either query use a row limit? | Compare the full results. |
+| `equiv` gives different IDs | Do the column types agree with the catalog? | Save the smallest failing pair and row. |
+
+For a reproducible report, retain the request, catalog version, pair, SQL,
+checker mode, tool versions and differing IDs. Remove sensitive values
+before sharing the report. The [technical reference](lean-verdict.md)
+describes the proof rules and the checker input format.

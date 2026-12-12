@@ -1,4 +1,4 @@
-# FELN: proving that a predicted map query is right on every database
+# How Lean checks a predicted map query in FELN
 
 <!-- Published: https://thunderheadxpler.blogspot.com/2026/12/feln-proving-that-predicted-map-query.html -->
 
@@ -22,7 +22,7 @@ So I made a smaller target. I call it FELN, "Find Existing Location with N layer
 }
 ```
 
-<img src="https://raw.githubusercontent.com/mraad/feln/main/docs/img/overview-feln.svg" width="640" alt="The three lists of a FELN query, aligned by index">
+<img src="img/overview-feln.svg" width="640" alt="The three lists of a FELN query, aligned by index">
 
 The rules are fixed:
 
@@ -32,11 +32,11 @@ The rules are fixed:
 
 The relations are `intersects`, `within`, `contains`, `withinDistance` and `notWithinDistance`. The last one compiles to `NOT EXISTS`, not to `NOT ST_DWithin` in a join. That second form is a classic bug: it keeps a well when *one* pipeline is far away, not when *all* of them are.
 
-<img src="https://raw.githubusercontent.com/mraad/feln/main/docs/img/overview-relations.svg" width="640" alt="The five relation kinds: intersects, within, contains, withinDistance, notWithinDistance">
+<img src="img/overview-relations.svg" width="640" alt="The five relation kinds: intersects, within, contains, withinDistance, notWithinDistance">
 
 ## What the package does
 
-<img src="https://raw.githubusercontent.com/mraad/feln/main/docs/img/overview-flow.svg" width="640" alt="Data flow: request text, model, FELN query, DuckDB SQL, features">
+<img src="img/overview-flow.svg" width="640" alt="Data flow: request text, model, FELN query, DuckDB SQL, features">
 
 It does four things:
 
@@ -54,53 +54,48 @@ Until now I had two ways to say that a prediction is right.
 - **Exact match.** The normalized queries are the same. This is too strict. Two queries with different text can always return the same features.
 - **Execution match.** Both queries return the same features on my test database. This is too lenient. A 3 km query and a 5 km query can return the same wells by chance. On the next database they do not.
 
-I wanted something between the two: "these two queries return the same features on *every* database". A test cannot tell me that. A test looks at one database. A proof can.
-
-<img src="https://raw.githubusercontent.com/mraad/feln/main/docs/img/verdict-levels.svg" width="640" alt="Three levels from strict to lenient: exact match, proved verdict, execution match">
-
 ## The proved verdict
 
-I wrote a small checker in [Lean 4](https://lean-lang.org/). Lean is a programming language and a proof checker in one. I write a function, I write a statement about it, and I write the proof. If one step of the proof is wrong, the build fails. If the build passes, the statement is true for all inputs.
+Lean checks a proof about the comparison function. The proof applies to
+every database that satisfies the FELN model. The Python exporter and the
+DuckDB compiler need separate tests.
 
-The checker reads a pair and gives one of four verdicts:
-
-| Verdict | True on every database | Meaning |
+| Verdict | Relation in the model | Guarantee |
 | --- | --- | --- |
-| `equiv` | P = R | The prediction is correct. |
-| `subset` | P is inside R | Never a wrong feature. Precision is 1. |
-| `superset` | R is inside P | Never a missed feature. Recall is 1. |
-| `unknown` | nothing | No proof found. Not an error. |
+| `equiv` | P = R | Both queries select the same features. |
+| `subset` | P ⊆ R | No false positives. |
+| `superset` | R ⊆ P | No false negatives. |
+| `unknown` | No proof | Check for invalid input or an unsupported rule. |
 
 R is the result of the reference. P is the result of the prediction.
 
-<img src="https://raw.githubusercontent.com/mraad/feln/main/docs/img/verdict-sets.svg" width="640" alt="The four verdicts shown as sets">
+<img src="img/verdict-sets.svg" width="640" alt="The four verdicts shown as sets">
 
-The rules are simple:
+## How the checker applies a rule
 
-- A tighter number test forces a wider one: `depth >= 100.5` forces `depth > 100`.
-- A smaller distance forces a larger one: within 3 km forces within 5 km.
-- For `notWithinDistance` the direction turns around: not within 2 miles forces not within 1 mile.
-- Any other test (`=`, `LIKE`, `IN`, dates) must have the same normalized text.
-- Secondary layers can be in any order.
+A depth of at least 100.5 meters is greater than 100 meters. The reverse
+claim fails at 100.25 meters. The checker can prove one direction.
 
-Lean proves three theorems about the checker: if it says `equiv`, then P = R; if it says `subset`, then P is inside R; if it says `superset`, then R is inside P. The proofs have no `sorry` and use only Lean's three standard axioms. The project has no Mathlib and no other Lean library.
+Distance tests have a similar rule. A well within 3 km of a pipeline is also
+within 5 km. An exclusion changes the direction. A well with no pipeline
+within 5 km also has no pipeline within 3 km.
 
-I made a short [explainer page](https://claude.ai/artifact/VzRpojFHehxwCTJXGPgPjc) with eight example predictions. Click one, and it shows the verdict and why. You do not need to know Lean to read it.
+## Where the proof stops
 
-## What is proved and what is not
+<img src="img/verdict-pipeline.svg" width="640" alt="Python converts the queries. Lean checks the relation between the converted queries.">
 
-I want to be honest about the line.
+Lean checks the decision rules. Tests check the SQL parser, the exporter
+and the SQL compiler. Three details affect the comparison.
 
-Lean proves the checker. Lean does **not** prove the Python step that turns SQL text into checker input. That step is trusted: the sqlglot parse, the text normalization, the unit table. Lean also does not prove that my model of a query matches the SQL that the compiler writes. Tests cover those parts.
+- **NULL values.** SQL retains a row only when the filter is true. The
+  exporter keeps an expression under `NOT` as a single test.
+- **Numeric types.** A value of 5.5 satisfies `x > 5`. It fails `x >= 6`.
+  The checker cannot assume that each number is an integer.
+- **Rounding.** A decimal can lose precision during conversion to
+  `DOUBLE`. Catalog mode restricts numeric comparisons to reduce this risk.
 
-<img src="https://raw.githubusercontent.com/mraad/feln/main/docs/img/verdict-pipeline.svg" width="640" alt="Data flow: pair, exporter, checker input, checker, verdict">
-
-Two details took me some time:
-
-- **SQL NULL.** SQL has TRUE, FALSE and NULL. A WHERE keeps a row only when it is TRUE. "Is TRUE" passes cleanly through AND and OR, but not through NOT. So the checker splits AND and OR, and keeps anything under a NOT as one opaque test.
-- **No integer steps.** `x > 5` does not force `x >= 6`, because the column can hold 5.5. The checker does not know column types, so it does not take that step.
-
-And the obvious limit: the checker is sound, not complete. Many pairs that are in fact equal get `unknown`.
+The checker can return `unknown` for equivalent queries. A missing proof
+does not establish a difference.
 
 ## What it found
 
@@ -109,28 +104,17 @@ I ran the checker on 5,208 real reference and prediction pairs from model runs.
 - Every pair that exact match accepted got `equiv`.
 - No `equiv` pair had an execution mismatch.
 - It found a bug in my own exact match. When a WHERE kept a value-changing cast, the code returned the raw string, so `"DEPTH"` and `depth` did not match. Seven pairs moved to exact match after the fix.
-- 101 pairs matched on execution but were proved only one way (`subset` or `superset`). Those are execution matches by chance. Now I know which test data to add.
+- 101 pairs matched on execution but were proved only one way (`subset` or `superset`). These pairs need additional boundary tests.
 - On the pairs that exact match rejected, the checker proved a verdict for about 14%. That is less than I hoped. The rest stays `unknown`, and I count it as "no information", never as a miss.
 
-The useful part for tuning is the direction. Many `superset` verdicts mean that the model drops conditions. Many `subset` verdicts mean that it adds them.
+A `superset` verdict can indicate a missing condition. A `subset` verdict
+can indicate an extra condition. A one-way proof permits equal results.
+Inspect a row at the boundary before you classify the error.
 
 ## Try it
 
-Install the Lean version manager and build the checker:
-
-```sh
-brew install elan-init
-cd lean && lake build && cd ..
-```
-
-The build is the proof check. Then add verdicts to a predictions file:
-
-```sh
-uv run python scripts/verdict.py predictions.jsonl -o with-verdict.jsonl
-```
-
-`scripts/predict.py` adds the verdict to each row by itself when the checker is built. Without Lean, everything else still works.
-
-The docs have the details: [overview.md](https://github.com/mraad/feln/blob/main/docs/overview.md) for the project, and [lean-verdict.md](https://github.com/mraad/feln/blob/main/docs/lean-verdict.md) for the checker rules, the theorems and the wire format.
+The [NorthSea guide](lean-explained.md) includes a comparison and a DuckDB
+test. The [technical reference](lean-verdict.md) explains the checker input,
+the proof rules and the limits.
 
 *ArcGIS is a trademark of Esri. This project is not affiliated with Esri.*

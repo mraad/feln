@@ -198,17 +198,17 @@ def condition(rng: random.Random, col: Column) -> tuple[str, str]:
     if roll < 0.14:
         return f"{alias} is not blank", f"{col.name} <> ''"
     if roll < 0.26 and len(col.values) >= 2:
-        left, right = rng.sample(col.values, 2)
+        left, right = (_string_value(col, v) for v in rng.sample(col.values, 2))
         return (
             f"{alias} is either {_q(left)} or {_q(right)}",
-            f"{col.name} = {_q(_string_value(col, left))} or {col.name} = {_q(_string_value(col, right))}",
+            f"{col.name} = {_q(left)} or {col.name} = {_q(right)}",
         )
-    value = rng.choice(col.values or ["x"])
+    value = _string_value(col, rng.choice(col.values or ["x"]))
     if roll < 0.36:
-        return f"{alias} is not {_q(value)}", f"{col.name} <> {_q(_string_value(col, value))}"
+        return f"{alias} is not {_q(value)}", f"{col.name} <> {_q(value)}"
     if alias == "current phase":
-        return f"that are currently {_q(value)}", f"{col.name} = {_q(_string_value(col, value))}"
-    return f"{alias} is {_q(value)}", f"{col.name} = {_q(_string_value(col, value))}"
+        return f"that are currently {_q(value)}", f"{col.name} = {_q(value)}"
+    return f"{alias} is {_q(value)}", f"{col.name} = {_q(value)}"
 
 
 def where_clause(

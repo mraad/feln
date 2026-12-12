@@ -1,6 +1,6 @@
 import Feln.Semantics
 
-/-! A checker for query containment, and the proof that its answers hold on every database. -/
+/-! A checker for query containment, and the proof that its answers hold on every modeled database. -/
 namespace Feln
 
 variable {W : World}
@@ -165,7 +165,7 @@ inductive Verdict where
   | equiv | subset | superset | unknown
   deriving DecidableEq, Repr
 
-/-- How the prediction's result relates to the reference's, on every database. -/
+/-- How the prediction's result relates to the reference's, on every modeled database. -/
 def verdict (gold pred : Query) : Verdict :=
   match pred.sub gold, gold.sub pred with
   | true, true => .equiv
@@ -173,21 +173,21 @@ def verdict (gold pred : Query) : Verdict :=
   | false, true => .superset
   | false, false => .unknown
 
-/-- `equiv`: same result on every database, so precision = recall = 1 everywhere. -/
+/-- `equiv`: same result on every modeled database, so both error counts are zero. -/
 theorem verdict_equiv {gold pred : Query} (h : verdict gold pred = .equiv) (p : W.Feat) :
     pred.result W p ↔ gold.result W p := by
   unfold verdict at h
   split at h <;> simp at h
   next h1 h2 => exact ⟨Query.sub_sound h1 p, Query.sub_sound h2 p⟩
 
-/-- `subset`: no false positive on any database (precision 1 wherever it is defined). -/
+/-- `subset`: no false positive on any modeled database (precision 1 wherever it is defined). -/
 theorem verdict_subset {gold pred : Query} (h : verdict gold pred = .subset) (p : W.Feat) :
     pred.result W p → gold.result W p := by
   unfold verdict at h
   split at h <;> simp at h
   next h1 _ => exact Query.sub_sound h1 p
 
-/-- `superset`: no false negative on any database (recall 1 wherever it is defined). -/
+/-- `superset`: no false negative on any modeled database (recall 1 wherever it is defined). -/
 theorem verdict_superset {gold pred : Query} (h : verdict gold pred = .superset) (p : W.Feat) :
     gold.result W p → pred.result W p := by
   unfold verdict at h

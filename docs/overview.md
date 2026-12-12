@@ -388,7 +388,7 @@ OpenAI-compatible interface, for example vLLM.
 
 | Field | Meaning |
 | --- | --- |
-| `valid` | The prediction is a correct FELN object. |
+| `valid` | The prediction passed FELN validation, SQL compilation and catalog checks. |
 | `exact` | `FELN.same` is true for the pair. |
 | `partial` | The graded score, 0 to 1. |
 | `primary_ok` | The primary layer is correct. |
@@ -431,7 +431,7 @@ This procedure is optional. It needs Lean 4.
 5. Run the verdict script on a file that has `gold` and `pred` in each line.
 
    ```bash
-   uv run python scripts/verdict.py predictions.jsonl
+   uv run python scripts/verdict.py predictions.jsonl --catalog Layers.json -o checked.jsonl
    ```
 
 [Proved verdict with Lean](lean-verdict.md) gives all details.
@@ -446,7 +446,7 @@ A pair has five measurements. Each measurement answers a different question.
 | Structural score | `FELNCompare.structural` | 0 to 1 | How near is the prediction, with strict rules? |
 | Partial score | `FELNCompare.partial` | 0 to 1 | How near is the prediction, with graded rules? |
 | Cost | `FELNCompare.cost` | 0 to 1 | What number must an optimizer make smaller? |
-| Proved verdict | `scripts/verdict.py` | one of four words | What is true on every database? |
+| Proved verdict | `scripts/verdict.py` | one of four words | Which relation holds in the FELN model? |
 
 The package does not calculate precision and recall. Your evaluation code
 calculates them from the feature IDs that your database returns.
@@ -543,24 +543,22 @@ verdict is true on every database of the Lean model. DuckDB can differ from the
 model, for example when it rounds a `DOUBLE` literal
 ([lean-verdict.md § 15.2](lean-verdict.md#152-limits-of-the-model)).
 
-<img src="img/verdict-levels.svg" width="640" alt="Three levels from strict to lenient: exact match, proved verdict, execution match">
+<img src="img/verdict-sets.svg" width="640" alt="The solid line shows the reference result. The dashed line shows the prediction result.">
 
 | Verdict | Meaning on every database of the model |
 | --- | --- |
 | `equiv` | The prediction returns the same features as the reference. |
 | `subset` | The prediction returns no feature that the reference does not return. |
 | `superset` | The prediction returns each feature that the reference returns. |
-| `unknown` | Nothing is proved. This is not an error. |
+| `unknown` | No guarantee. Check for invalid input first. |
 
-For the pair of section 8.3, exact match is false and the verdict is
-`subset`. A distance of 3 km can only find fewer wells than a distance of
-5 km.
+In section 8.3, a 3 km limit can remove wells from the 5 km result.
+It cannot add wells. The verdict is `subset`. Both queries can return the
+same wells if the data contains no match in the extra 2 km.
 
-A program gives the verdict. Lean 4, a proof assistant, proves that each
-verdict of this program is correct. See
-[Proved verdict with Lean](lean-verdict.md). The
-[proved verdict explainer](https://claude.ai/artifact/VzRpojFHehxwCTJXGPgPjc)
-shows the verdicts with live examples. It does not use Lean terms.
+The [practical guide](lean-explained.md) shows how to test this rule in
+DuckDB. The [technical reference](lean-verdict.md) gives the proof and
+its assumptions.
 
 ## 10. Use the library
 
@@ -643,7 +641,7 @@ A high score is not a safety check. SQL that parses is not a safety check.
 - A FELN query has at least one layer.
 - The package does not calculate precision and recall.
 - The scores compare query text. They do not prove that two queries return
-  the same features. Only the proved verdict does that.
+  the same features. An `equiv` verdict establishes equality in the FELN model.
 - The example catalog and the name NorthSea are the only project data that
   this repository refers to.
 
@@ -672,7 +670,7 @@ model or a network. The tests of `tests/test_verdict.py` do not run until the
 Lean checker is built.
 
 Some tests keep exact score values. Do not make these tests less strict. The
-file `CLAUDE.md` gives the rules for each module.
+file [AGENTS.md](../AGENTS.md) gives the rules for each module.
 
 ## 14. Files
 
@@ -685,7 +683,8 @@ file `CLAUDE.md` gives the rules for each module.
 | `tasks/` | Review records, the task list and `smoke_catalogs.py`. |
 | `docs/` | This document, the Lean document and the diagrams. |
 | `README.md` | Examples, options and the goal of the project. |
-| `CLAUDE.md` | The rules for a person or an agent that changes the code. |
+| [AGENTS.md](../AGENTS.md) | Shared project instructions for Codex and Claude. |
+| `CLAUDE.md` | Imports the shared instructions from `AGENTS.md`. |
 | `pyproject.toml` | The package definition. |
 
 ## 15. Related documents

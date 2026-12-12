@@ -95,7 +95,7 @@ def test_proved_verdicts_hold_on_duckdb(catalog: Layers) -> None:
     for seed in range(120):
         gold = sample(random.Random(seed), layers)[1]
         pairs += [(gold, pred) for pred in _mutants(gold)]
-    found = verdicts([(g.model_dump(), p.model_dump()) for g, p in pairs])
+    found = verdicts([(g.model_dump(), p.model_dump()) for g, p in pairs], catalog=catalog)
     checked = {"equiv": 0, "subset": 0, "superset": 0}
     for db_seed in range(3):
         con = _database(random.Random(db_seed), catalog)
@@ -112,3 +112,19 @@ def test_proved_verdicts_hold_on_duckdb(catalog: Layers) -> None:
             checked[verdict] += 1
     # the test must exercise every affirmative verdict, not pass by finding none
     assert min(checked.values()) >= 30, checked
+
+
+def test_double_rounding_breaks_model_only_subset(catalog):
+    import duckdb
+
+    gold, pred = [
+        FELN(layers=["Wells"], where=[f"DEPTH {condition}"], relations=[])
+        for condition in ("> 100", ">= 100.000000000000001")
+    ]
+    pairs = [(gold.model_dump(), pred.model_dump())]
+    assert verdicts(pairs) == ["subset"]
+    with duckdb.connect() as con:
+        con.execute("CREATE TABLE Wells AS SELECT 1 AS OBJECTID, 100::DOUBLE AS DEPTH")
+        assert con.execute(feln_to_sql(gold, catalog)).fetchall() == []
+        assert con.execute(feln_to_sql(pred, catalog)).fetchall() == [(1,)]
+    assert verdicts(pairs, catalog=catalog) == ["unknown"]

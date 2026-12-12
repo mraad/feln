@@ -39,8 +39,9 @@ def test_coded_values_and_never_like_keep_equality():
 def test_casing_and_numeric_range_casts_follow_metadata():
     column = Column(name="operator", values=["Mixed Case"], hints=["uppercase the compared values"])
     for seed in range(20):
-        _, sql = condition(random.Random(seed), column)
-        assert "Mixed Case" not in sql
+        text, sql = condition(random.Random(seed), column)
+        assert "Mixed Case" not in sql + text
+        assert ("MIXED CASE" in text) == ("MIXED CASE" in sql)
     rng = random.Random(0)
     with patch.object(rng, "choices", return_value=["between"]):
         text, sql = condition(rng, Column(name="depth", dtype="Double", values=["10", "20"]))
