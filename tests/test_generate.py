@@ -67,7 +67,7 @@ def test_calendar_year_conditions_have_complete_boundaries():
                 patch.object(rng, "choices", return_value=[op]),
             ):
                 text, sql = condition(rng, column)
-            assert text == f"entry date {op} 2005"
+            assert text == f"entry date is {op} 2005"
             assert sql == expected
         rng = random.Random(0)
         with (
@@ -75,7 +75,7 @@ def test_calendar_year_conditions_have_complete_boundaries():
             patch.object(rng, "choices", return_value=["between"]),
         ):
             text, sql = condition(rng, column)
-        assert text == "entry date between 2005 and 2010"
+        assert text == "entry date is from 2005 through 2010"
         assert sql == "entry_date >= timestamp '2005-01-01' AND entry_date < timestamp '2011-01-01'"
     sampled = Column(
         name="d", alias="d", dtype="Date", values=["2024-02-07 14:22:32", "2025-09-04 07:56:55"]

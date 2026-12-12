@@ -16,7 +16,7 @@ INT_TYPES = {"SmallInteger": "SMALLINT", "Integer": "INTEGER", "BigInteger": "BI
 DATE_TYPES = {"Date", "DateOnly", "DateTime"}
 DISTANCES = [1, 2, 3, 5, 10, 15, 20, 25, 30, 50]
 UNITS = [("kilometers", 6), ("meters", 2), ("miles", 2), ("feet", 1)]
-SHOW = ["Show", "Show me", "Show me all", "Find", "Find all", "List", "List all", "Locate"]
+SHOW = ["Show", "Show me", "Show me all", "Find", "Find all", "List", "Which", "All"]
 RELATIONS = {
     ("Point", "Polygon"): ["within"],
     ("Polygon", "Point"): ["contains"],
@@ -80,13 +80,21 @@ def _predicate_text(text: str) -> str:
 def _qualified(label: str, condition_text: str) -> str:
     if not condition_text:
         return label
-    link = " " if condition_text.startswith(("with", "that ")) else " where "
+    if condition_text.startswith(("with ", "without ", "that ", "where ")):
+        link = " "
+    elif condition_text.startswith("either "):
+        link = " where "
+    else:
+        link = " whose "
     return label + link + condition_text
 
 
 def condition(rng: random.Random, col: Column) -> tuple[str, str]:
     """One (NL fragment, SQL fragment) for *col*."""
     alias = col.alias or col.name.replace("_", " ")
+    alias = {"to facility": "destination facility", "from facility": "origin facility"}.get(
+        alias, alias
+    )
     if col.keyval:
         code, label = rng.choice(list(col.keyval.items()))
         sql_val = _coded_value(col, code)
@@ -95,6 +103,7 @@ def condition(rng: random.Random, col: Column) -> tuple[str, str]:
         return f"{alias} is {label}", f"{col.name} = {sql_val}"
     if col.dtype in INT_TYPES and col.values and set(col.values) <= {"0", "1"}:
         flag = rng.choice([1, 1, 0])
+        alias = alias.removeprefix("has ")
         nl = _boolean_text(col, str(flag), f"with {alias}" if flag else f"without {alias}")
         return nl, f"{col.name} = cast({flag} as {INT_TYPES[col.dtype]})"
     if col.dtype == "Double" or col.dtype in INT_TYPES:
@@ -102,13 +111,16 @@ def condition(rng: random.Random, col: Column) -> tuple[str, str]:
         sql_type = "DOUBLE PRECISION" if col.dtype == "Double" else INT_TYPES[col.dtype]
         pool = [numeric(v) for v in col.values] or [10, 20, 50, 100]
         unit = f" {col.utype}" if col.utype else ""
+        if alias == "diameter in inches" and not unit:
+            alias, unit = "diameter", " inches"
         op = rng.choices(["gt", "lt", "ge", "le", "eq", "between"], [4, 3, 2, 2, 1, 2])[0]
         if op == "between" and len(set(pool)) < 2:
             op = "gt"
         if op == "between":
             left, right = sorted(rng.sample(sorted(set(pool)), 2))
+            bounds = f"{str(left).removesuffix('.0')} and {str(right).removesuffix('.0')}"
             return (
-                f"{alias} is between {left} and {right}{unit}, inclusive",
+                f"{alias} is between {bounds}{unit}, inclusive",
                 f"{col.name} BETWEEN cast({left} as {sql_type}) AND cast({right} as {sql_type})",
             )
         value = rng.choice(pool)
@@ -119,8 +131,18 @@ def condition(rng: random.Random, col: Column) -> tuple[str, str]:
             "le": (rng.choice(["at most", "no more than"]), "<="),
             "eq": ("equal to", "="),
         }[op]
+        phrase = f"{alias} is {word} {value}{unit}"
+        if alias == "depth" and unit:
+            amount = str(value).removesuffix(".0") + unit
+            phrase = {
+                "gt": f"that are deeper than {amount}",
+                "lt": f"that are shallower than {amount}",
+                "ge": f"that are at least {amount} deep",
+                "le": f"that are at most {amount} deep",
+                "eq": f"that are exactly {amount} deep",
+            }[op]
         return (
-            f"{alias} is {word} {value}{unit}",
+            phrase,
             f"{col.name} {sym} cast({value} as {sql_type})",
         )
     if col.dtype in DATE_TYPES:
@@ -134,7 +156,7 @@ def condition(rng: random.Random, col: Column) -> tuple[str, str]:
             other = rng.choice(years) if years else rng.randint(1970, 2020)
             lo, hi = sorted((year, other if other != year else year + 1))
             return (
-                f"{alias} between {lo} and {hi}",
+                f"{alias} is from {lo} through {hi}",
                 f"{col.name} >= {ts(lo)} AND {col.name} < {ts(hi + 1)}",
             )
         text, sql = {
@@ -144,7 +166,7 @@ def condition(rng: random.Random, col: Column) -> tuple[str, str]:
             "through": (f"through {year}", f"< {ts(year + 1)}"),
             "in": (f"in {year}", f">= {ts(year)} AND {col.name} < {ts(year + 1)}"),
         }[op]
-        return f"{alias} {text}", f"{col.name} {sql}"
+        return f"{alias} is {text}", f"{col.name} {sql}"
     if (operator := _like_operator(col)) and col.values:
         value = _string_value(col, rng.choice(col.values))
         tokens = [t.strip(",()") for t in value.split() if len(t.strip(",()")) >= 2] or [value]
@@ -161,7 +183,8 @@ def condition(rng: random.Random, col: Column) -> tuple[str, str]:
         )
         suffix = " ESCAPE '!'" if escaped != frag else ""
         word = {"starts": "starts with", "ends": "ends with", "contains": "contains"}[kind]
-        return f"{alias} {word} {_q(frag)}", f"{col.name} {operator} {_q(pattern)}{suffix}"
+        case = ", ignoring case" if operator == "ILIKE" else ""
+        return f"{alias} {word} {_q(frag)}{case}", f"{col.name} {operator} {_q(pattern)}{suffix}"
     if col.values and set(col.values) <= {"YES", "NO"}:
         yes = rng.random() < 0.7
         value = "YES" if yes else "NO"
@@ -183,6 +206,8 @@ def condition(rng: random.Random, col: Column) -> tuple[str, str]:
     value = rng.choice(col.values or ["x"])
     if roll < 0.36:
         return f"{alias} is not {_q(value)}", f"{col.name} <> {_q(_string_value(col, value))}"
+    if alias == "current phase":
+        return f"that are currently {_q(value)}", f"{col.name} = {_q(_string_value(col, value))}"
     return f"{alias} is {_q(value)}", f"{col.name} = {_q(_string_value(col, value))}"
 
 
@@ -198,12 +223,11 @@ def where_clause(
         return parts[0]
     (nl1, sql1), (nl2, sql2) = parts
     nl1, nl2 = _predicate_text(nl1), _predicate_text(nl2)
+    if " or " in nl1 or " or " in nl2:
+        nl1, nl2 = f"({nl1})", f"({nl2})"
     if rng.random() < 0.2:
-        return (
-            f"either ({nl1}) or ({nl2})",
-            f"({sql1}) or ({sql2})",
-        )
-    return f"({nl1}) and ({nl2})", f"({sql1}) and ({sql2})"
+        return f"either {nl1} or {nl2}", f"({sql1}) or ({sql2})"
+    return f"where {nl1} and {nl2}", f"({sql1}) and ({sql2})"
 
 
 def layer_phrase(
@@ -244,7 +268,11 @@ def layer_phrase(
         return alias, nl, sql
     code, label = rng.choice(list(subtype.keyval.items()))
     noun = label.lower()
-    if alias_suffix and not noun.endswith(alias):
+    if alias == "master":
+        noun = f"master records classified as {_q(noun)}"
+    elif alias_suffix and noun == "unknown":
+        noun = f"{alias} of unknown type"
+    elif alias_suffix and not noun.endswith(alias):
         noun = (
             f"{alias} classified as {_q(noun)}"
             if " " in noun or "/" in noun or noun == "shows"
@@ -281,9 +309,43 @@ def relation(rng: random.Random, primary: Layer, secondary: Layer) -> tuple[str,
         tail = "of" if phrase == "within" else "from"
         return f"{phrase} {distance:g} {text_unit} {tail}", f"withinDistance {distance:g} {unit}"
     return (
-        f"more than {distance:g} {text_unit} away from any",
+        f"{distance:g} {text_unit}",
         f"notWithinDistance {distance:g} {unit}",
     )
+
+
+def _request(opener: str, label: str, filters: tuple[str, ...], predicates: list[str]) -> str:
+    subject = _qualified(label, filters[0])
+    question = opener == "Which"
+    start = f"{opener} {subject}"
+    # A second predicate after a filtered target can sound like it modifies that target.
+    if predicates and (
+        filters[0].startswith(("either ", "where ")) or len(predicates) == 2 and any(filters[1:])
+    ):
+        start = f"Find {subject}" if question else start
+        return f"{start}. " + " ".join(
+            f"These {label} must {('be ' + p[4:]) if p.startswith('are ') else p}."
+            for p in predicates
+        )
+    if predicates:
+        clause = " and ".join(predicates)
+        if question:
+            return f"{start} {clause}?"
+        if len(predicates) == 1 and not filters[0]:
+            if clause.startswith("are "):
+                return f"{start} {clause[4:]}."
+            if clause.startswith("have no "):
+                return f"{start} with no {clause[8:]}."
+        if filters[0].startswith("that "):
+            return f"{start} and {clause}."
+        if filters[0] and not filters[0].startswith(("with ", "without ")):
+            return f"{start} and that {clause}."
+        return f"{start} that {clause}."
+    if question:
+        if filters[0].startswith("that "):
+            return f"Which {label} {filters[0][5:]}?"
+        return f"Find {subject}."
+    return f"{start}."
 
 
 def sample(
@@ -325,33 +387,28 @@ def sample(
             for layer, k in zip(chosen, n_conds, strict=True)
         )
     )
-    text = [f"{rng.choice(SHOW)} {_qualified(labels[0], nls[0])}."]
+    opener = rng.choice(SHOW)
     rels: list[str] = []
+    predicates = []
     for i, sec in enumerate(chosen[1:], start=1):
-        rel_nl, rel = relation(rng, chosen[0], sec)
+        wording, rel = relation(rng, chosen[0], sec)
         rels.append(rel)
-        secondary = _qualified(labels[i], nls[i])
+        target = _qualified(labels[i], nls[i])
         if rel.startswith("notWithinDistance"):
-            _, distance, unit = rel.split()
-            text_unit = (
-                ("foot" if unit == "feet" else unit.removesuffix("s"))
-                if float(distance) == 1
-                else unit
-            )
-            phrase = f"be more than {distance} {text_unit} from all matching {secondary}"
+            predicate = f"have no {target} within {wording}"
         elif rel.startswith("withinDistance"):
-            phrase = f"be {rel_nl} {secondary}"
+            predicate = f"are {wording} {target}"
         else:
-            verb = {"within": "lie within", "contains": "contain", "intersects": "intersect"}[rel]
-            phrase = f"{verb} one or more {secondary}"
-        primary = chosen[0].alias or chosen[0].name
-        text.append(f"The returned {primary} must {phrase}.")
+            verb = {"within": "lie inside", "contains": "contain", "intersects": "intersect"}[rel]
+            predicate = f"{verb} {target}"
+        predicates.append(predicate)
+    text = _request(opener, labels[0], nls, predicates)
     meta = FELN(
         layers=[layer.name for layer in chosen],
         where=[normalize_where(s) for s in sqls] if normalize else list(sqls),
         relations=rels,
     )
-    return " ".join(t for t in text if t), meta
+    return text, meta
 
 
 def generate(
