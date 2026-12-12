@@ -212,17 +212,14 @@ Measure different aspects separately:
   predicates, and spatial relations with `FELNCompare.partial`; minimize
   `FELNCompare.cost`, optionally incorporating execution results.
 
-- **Proved verdict:** relate a prediction to its reference on *every*
-  database, not only the database that was executed. The verdict is `equiv`
-  (same result always), `subset` (no false positive), `superset` (no false
-  negative) or `unknown` (nothing proved; not an error). A checker gives the
-  verdict, and Lean 4 proves that the checker is correct. See
-  [Proved verdict with Lean](docs/lean-verdict.md). For a short introduction
-  with live examples, read the
-  [proved verdict explainer](https://claude.ai/artifact/VzRpojFHehxwCTJXGPgPjc).
-  You do not need to know Lean to read it.
-
-  <img src="docs/img/verdict-levels.svg" width="560" alt="Three levels from strict to lenient: exact match, proved verdict, execution match">
+- **Formally verified query comparison.** Lean 4 proves that the checker’s
+  affirmative answers hold for all databases satisfying the FELN model.
+  `equiv` means equal feature sets, `subset` rules out false positives, and
+  `superset` rules out false negatives relative to the reference. `unknown`
+  gives no guarantee. These statements concern full results. They depend on
+  accurate translation of both queries. We test the Python exporter and
+  DuckDB compiler separately. Rounding and type coercion can change the
+  outcome in SQL. See the [worked example](docs/lean-explained.md#try-northsea).
 
 This also supports evaluating a regression model that predicts a numeric
 parameter such as a distance: measure numeric error, then compare the resulting
@@ -269,17 +266,54 @@ for real, push it and bump the `rev` in `pyproject.toml`.
 
 ### Optional: the Lean checker
 
-The proved verdict needs Lean 4. All other functions operate without it.
+Lean checks the rules that compare two FELN queries. The generator and SQL
+compiler work without Lean. Start with the [NorthSea tutorial](docs/lean-explained.md#try-northsea)
+to compare queries without an AI model.
 
-```bash
-brew install elan-init
-cd lean && lake build && cd ..
-uv run python scripts/verdict.py predictions.jsonl
-```
+<img src="docs/img/verdict-sets.svg" width="640" alt="The reference and prediction can have equal results, one result inside the other, or no proved relation.">
 
-`scripts/predict.py` adds a `verdict` to each row and to the summary when the
-checker is built. [Proved verdict with Lean](docs/lean-verdict.md) gives the
-procedures, the query meaning, the checker rules, the theorems and the limits.
+The solid line shows the reference result. The dashed line shows the
+prediction result. Each guarantee applies to the full result in the FELN
+model. A query with a smaller radius can still return the same features on
+a particular database.
+
+### Check saved predictions
+
+Each line of `predictions.jsonl` must contain a reference (`gold`) and a
+prediction (`pred`). Run the commands from the repository root on macOS.
+
+1. Install Elan if it is absent.
+
+   ```bash
+   brew install elan-init
+   ```
+
+2. Build the checker.
+
+   ```bash
+   (cd lean && lake build)
+   ```
+
+3. Compare the pairs against the NorthSea catalog.
+
+   ```bash
+   uv run python scripts/verdict.py predictions.jsonl \
+     --catalog "$HOME/Documents/ArcGIS/Projects/NorthSea/Layers.json" -o checked.jsonl
+   ```
+
+4. Inspect the `verdict` field in `checked.jsonl`.
+
+The catalog check can reject an unknown field before Lean receives the
+pair. Check `valid` and `error` in the prediction record when a verdict is
+`unknown`. Without `--catalog`, the exporter uses the abstract model alone.
+
+| Task | Instructions |
+| --- | --- |
+| Generate text and check it against the target | [Check the text](docs/lean-explained.md#check-the-text) |
+| Test an AI model with generated JSONL | [Measure a model](docs/lean-explained.md#measure-a-model) |
+| Run a DuckDB boundary test | [Check the SQL](docs/lean-explained.md#check-the-sql) |
+| Review a change to the comparison rules | [Check a code change](docs/lean-explained.md#check-a-code-change) |
+| Inspect the formal assumptions | [Technical reference](docs/lean-verdict.md#9-the-meaning-of-a-feln-query) |
 
 ## CLI
 

@@ -1,13 +1,13 @@
 import Feln.Syntax
 
-/-! What a FELN query returns, for every possible database. Mirrors `feln/sql.py`:
+/-! What a FELN query returns, for every modeled database. Mirrors `feln/sql.py`:
 primary rows passing their WHERE, each secondary an `EXISTS` (or `NOT EXISTS`) over
 its filtered rows. -/
 namespace Feln
 
 /-- A database. Nothing is assumed about geometry beyond `dwithin` growing with distance,
-and nothing about values beyond a transitive `<` that literals respect. A world with fewer
-assumptions has more databases, so a theorem over all worlds covers every real one. -/
+and nothing about values beyond a transitive `<` that literals respect. Applying a theorem to SQL
+requires the translation and engine to preserve these assumptions. -/
 structure World where
   Feat : Type
   Val : Type

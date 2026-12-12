@@ -20,14 +20,14 @@ import time
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 
-from feln import FELN, FELNCompare
+from feln import FELN, FELNCompare, Layers
 from feln.identical import identical
 from feln.model import parse_relation
 
 try:
-    from scripts.verdict import BINARY, verdicts
+    from scripts.verdict import BINARY, validate_query, verdicts
 except ImportError:  # run as a script: scripts/ itself is on the path
-    from verdict import BINARY, verdicts
+    from verdict import BINARY, validate_query, verdicts
 
 RULES = """You translate a GIS request into FELN (Find Existing Location with N layers), a JSON object:
 - "layers": layer names from the catalog, the layer whose features are returned FIRST, then each related layer.
@@ -124,11 +124,13 @@ def ask(
         return None, f"not JSON: {content[:200]}", time.time() - start
 
 
-def score(gold: FELN, raw: dict | None, error: str) -> dict:
+def score(gold: FELN, raw: dict | None, error: str, catalog: Layers | None = None) -> dict:
     if raw is None:
         return {"valid": False, "error": error, "exact": False, "partial": 0.0}
     try:
         pred = FELN(**raw)
+        if catalog is not None:
+            validate_query(pred, catalog)
     except Exception as err:  # pydantic: lengths, unknown relation kind
         return {
             "valid": False,
@@ -164,7 +166,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(
         description="Score a model's FELN meta from text against the reference."
     )
-    parser.add_argument("feln", type=pathlib.Path, help="FELN.json (array) of {text, meta}")
+    parser.add_argument("feln", type=pathlib.Path, help="JSON array or JSONL of {text, meta}")
     parser.add_argument(
         "catalog", type=pathlib.Path, help="Layers.json the FELN was generated from"
     )
@@ -178,7 +180,12 @@ def main() -> int:
     parser.add_argument("-o", "--out", type=pathlib.Path, required=True, help="predictions .jsonl")
     args = parser.parse_args()
 
-    rows = json.loads(args.feln.read_text())
+    catalog = Layers.load(str(args.catalog))
+    rows = (
+        [json.loads(line) for line in args.feln.read_text().splitlines() if line.strip()]
+        if args.feln.suffix == ".jsonl"
+        else json.loads(args.feln.read_text())
+    )
     try:
         picked, examples = stratified(rows, args.n, args.seed)
     except ValueError as err:
@@ -200,7 +207,7 @@ def main() -> int:
             "gold": rows[i]["meta"],
             "pred": raw,
             "seconds": round(seconds, 2),
-        } | score(gold, raw, error)
+        } | score(gold, raw, error, catalog)
 
     results = []
     with ThreadPoolExecutor(args.workers) as pool, args.out.open("w") as out:
@@ -212,7 +219,7 @@ def main() -> int:
 
     if BINARY.exists():
         pairs = [(r["gold"], r["pred"]) for r in results]
-        for result, verdict in zip(results, verdicts(pairs), strict=True):
+        for result, verdict in zip(results, verdicts(pairs, catalog=catalog), strict=True):
             result["verdict"] = verdict
         args.out.write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in results))
     else:
@@ -247,7 +254,7 @@ def summary(results: list[dict]) -> dict:
                 "layers_ok": rate(items, "layers_ok"),
                 "where0_ok": rate(items, "where0_ok"),
                 "relations_ok": rate(items, "relations_ok"),
-                # proved on every database; "unknown" is not a miss (scripts/verdict.py)
+                # proved in the FELN model; "unknown" is not a miss (scripts/verdict.py)
                 "verdict": dict(collections.Counter(r["verdict"] for r in items if "verdict" in r)),
             }
             for name, items in groups.items()

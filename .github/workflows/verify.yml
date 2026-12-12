@@ -1,0 +1,25 @@
+name: Verify FELN
+on: [push, pull_request]
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build the pinned Lean checker
+        working-directory: lean
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y elan
+          elan toolchain install "$(cat lean-toolchain)"
+          lake build
+          test -x .lake/build/bin/feln-verdict
+      - name: Install Python dependencies and DuckDB spatial
+        run: |
+          pipx install uv
+          uv sync --locked --extra dev
+          uv run --locked python -c "import duckdb; duckdb.execute('INSTALL spatial; LOAD spatial')"
+      - name: Check proofs and run tests
+        run: uv run --locked pytest -q -rs
