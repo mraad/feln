@@ -20,6 +20,7 @@ def test_case_insensitive_patterns_escape_literal_wildcards():
         assert isinstance(tree.this, exp.ILike)
         assert "Ab!_c!%O''Brien" in sql
         assert "Ab_c%O''Brien" in text
+        assert text.endswith(", ignoring case")
         seen.add(text.split()[1])
     assert seen == {"starts", "ends", "contains"}
     # A LIKE-only catalog retains its original case-sensitive contract.
@@ -72,7 +73,7 @@ def test_metadata_boolean_phrases_and_boolean_grouping():
         patch.object(rng, "random", return_value=0.9),
     ):
         text, sql = where_clause(rng, layer, 2)
-    assert text == "(the feature has logs) and (name is A or B)"
+    assert text == "where (the feature has logs) and (name is A or B)"
     assert sql == "(logs = 1) and (name = 'A' or name = 'B')"
 
 
@@ -113,7 +114,12 @@ def test_mixed_catalog_samples_tables_without_spatial_joins_and_anchors_relation
         if "Stats" in plan["layers"]:
             assert plan["layers"] == ["Stats"] and not plan["relations"]
         primary = catalog.find_layer(plan["layers"][0]).alias
-        assert row["text"].count(f"The returned {primary} must") == len(plan["relations"])
+        text = row["text"]
+        assert primary in text
+        for secondary in plan["layers"][1:]:
+            assert catalog.find_layer(secondary).alias in text
+        if len(plan["relations"]) == 2 and any(plan["where"][1:]):
+            assert text.count(f"These {primary} must") == 2
 
 
 def test_composite_subtype_label_is_not_a_logical_or():
@@ -128,3 +134,28 @@ def test_composite_subtype_label_is_not_a_logical_or():
     text, _, sql = layer_phrase(random.Random(0), layer, 1, alias_suffix=True)
     assert text == "wells classified as 'gas/condensate shows'"
     assert sql == "kind = cast(1 as INTEGER)"
+
+
+def test_request_scope_and_negative_distance():
+    from feln.generate import _request
+
+    assert _request(
+        "Find", "oil pipelines", ("", ""), ["have no water wells within 25 kilometers"]
+    ) == ("Find oil pipelines with no water wells within 25 kilometers.")
+    assert _request(
+        "Which", "wells", ("", "", ""), ["lie inside counties", "are within 1 mile of roads"]
+    ) == ("Which wells lie inside counties and are within 1 mile of roads?")
+
+
+def test_master_classification_and_flag_wording():
+    layer = Layer(
+        name="Master",
+        subtype="kind",
+        columns=[
+            Column(name="kind", dtype="Integer", keyval={"1": "Under Construction"}),
+            Column(name="logs", alias="has logs", dtype="Integer", values=["0", "1"]),
+        ],
+    )
+    label, flag, sql = layer_phrase(random.Random(0), layer, 2)
+    assert label == "master records classified as 'under construction'"
+    assert flag == ("with logs" if "logs = cast(1" in sql else "without logs")

@@ -10,10 +10,8 @@ New to the project? Read the [project description](docs/overview.md) first.
 
 ## Examples
 
-These text/target pairs use the small catalog in
-[`tests/fixtures/layers.json`](tests/fixtures/layers.json). Field names and coded
-values must come from the catalog used for your data. The generator produces
-synthetic text/target pairs; it does not parse arbitrary natural language.
+These examples use the **NorthSea** catalog. FELN generates synthetic requests
+and their structured targets together. It does not parse arbitrary natural language.
 
 Read each example as three parallel lists:
 
@@ -24,119 +22,106 @@ Read each example as three parallel lists:
 
 ### 1. Filter one layer
 
-**“Find wells deeper than 1,000 meters.”**
+**“Find wells in water deeper than 100 meters.”**
 
 ```json
 {
   "layers": ["Wells"],
-  "where": ["DEPTH > 1000"],
+  "where": ["water_depth > 100"],
   "relations": []
 }
 ```
 
-Only wells are returned. `DEPTH > 1000` excludes wells exactly 1,000 meters
-deep. No other layer is involved, so there is no spatial relationship to supply.
+The strict comparison excludes wells at exactly 100 meters of water depth.
 
 ### 2. Filter both sides of a distance relationship
 
-**“Find suspended wells within 5 kilometers of oil pipelines.”**
+**“Find oil wells within 5 kilometers of gas pipelines.”**
 
 ```json
 {
   "layers": ["Wells", "Pipelines"],
-  "where": ["STATUS = 2", "MEDIUM = 'OIL'"],
+  "where": ["content_type = 1", "PipelinesType = 2"],
   "relations": ["withinDistance 5 kilometers"]
 }
 ```
 
-The fixture maps `STATUS = 2` to suspended wells and stores oil as `OIL`.
-The first filter applies to wells; the second applies to pipelines. A well is
-returned if at least one matching pipeline is within 5 kilometers, including
-exactly 5 kilometers. Pipelines constrain the answer but are not returned.
+NorthSea uses code 1 for oil wells and code 2 for gas pipelines. A well
+qualifies if at least one gas pipeline is within 5 kilometers, including the
+boundary.
 
 ### 3. Exclude nearby features
 
-**“Find wells more than 500 meters from every pipeline.”**
+**“Find oil pipelines with no water wells within 25 kilometers.”**
 
 ```json
 {
-  "layers": ["Wells", "Pipelines"],
-  "where": ["", ""],
-  "relations": ["notWithinDistance 500 meters"]
+  "layers": ["Pipelines", "Wells"],
+  "where": ["PipelinesType = 4", "content_type = 14"],
+  "relations": ["notWithinDistance 25 kilometers"]
 }
 ```
 
-Both attribute filters are empty, so every pipeline is considered.
-`notWithinDistance` keeps a well only when no pipeline is within 500 meters.
-A well exactly 500 meters from a pipeline is excluded. This checks the absence
-of any nearby pipeline; finding one distant pipeline is not sufficient.
+The compiler uses `NOT EXISTS`. A single water well at or within 25 kilometers
+excludes the pipeline. Other well types have no effect.
 
 ### 4. Combine attribute conditions
 
-**“Find active wells named Alpha… with depths from 250 to 1,000 meters.”**
+**“Find oil or gas wells in water deeper than 100 meters.”**
 
 ```json
 {
   "layers": ["Wells"],
-  "where": ["STATUS = 1 AND NAME LIKE 'Alpha%' AND DEPTH BETWEEN 250 AND 1000"],
+  "where": ["(content_type = 1 OR content_type = 2) AND water_depth > 100"],
   "relations": []
 }
 ```
 
-All three conditions must hold for the same well. `STATUS = 1` means active,
-`LIKE 'Alpha%'` matches names beginning with `Alpha`, and `BETWEEN` includes
-both depth endpoints. Multiple attribute conditions still occupy one `where`
-entry because they apply to one layer.
+The parentheses make the depth limit apply to both well types.
 
 ### 5. Select points inside an area
 
-**“Find wells inside County A.”**
+**“Find wells inside gas discoveries.”**
 
 ```json
 {
-  "layers": ["Wells", "Counties"],
-  "where": ["", "NAME = 'County A'"],
+  "layers": ["Wells", "Discoveries"],
+  "where": ["", "discovery_type = 1"],
   "relations": ["within"]
 }
 ```
 
-The county-name filter selects the area used to constrain the wells. `within`
-is evaluated from each well to that county. With the DuckDB compiler, a point
-on the county boundary is not strictly within it. `County A` is a synthetic label
-in the synthetic fixture, not a NorthSea catalog assumption.
+A well on the polygon boundary is outside the strict `within` test.
 
 ### 6. Change which features are returned
 
-**“Find counties containing at least one suspended well.”**
+**“Find gas discoveries containing at least one oil well.”**
 
 ```json
 {
-  "layers": ["Counties", "Wells"],
-  "where": ["", "STATUS = 2"],
+  "layers": ["Discoveries", "Wells"],
+  "where": ["discovery_type = 1", "content_type = 1"],
   "relations": ["contains"]
 }
 ```
 
-Putting `Counties` first makes counties the output. The relationship is now
-`contains`, from county to well. Each matching county is returned once even
-if it contains several suspended wells; this query does not count wells.
+Putting `Discoveries` first returns each matching discovery once, even if it
+contains several oil wells.
 
 ### 7. Apply two spatial constraints to the same primary layer
 
-**“Find active wells inside County A and within 2 kilometers of a gas pipeline.”**
+**“Which oil wells lie inside gas discoveries and are within 2 kilometers of gas pipelines?”**
 
 ```json
 {
-  "layers": ["Wells", "Counties", "Pipelines"],
-  "where": ["STATUS = 1", "NAME = 'County A'", "MEDIUM = 'GAS'"],
+  "layers": ["Wells", "Discoveries", "Pipelines"],
+  "where": ["content_type = 1", "discovery_type = 1", "PipelinesType = 2"],
   "relations": ["within", "withinDistance 2 kilometers"]
 }
 ```
 
-Each returned well must satisfy both spatial constraints. `relations[0]`
-connects wells to counties; `relations[1]` connects wells to pipelines.
-The relationships do not form a county-to-pipeline chain. The gas pipeline
-does not itself have to be inside the selected county.
+Both relationships start at the well. The pipeline can lie outside the
+discovery.
 
 An empty relation string (`""`) is a separate case from an empty `relations`
 list: it skips that secondary layer's spatial join when a precomputed column
@@ -159,12 +144,20 @@ uv run feln generate "$HOME/Documents/ArcGIS/Projects/NorthSea/Layers.json" \
 that catalog to generate examples. See [CLI](#cli) for generation options,
 SQL compilation, and comparison commands.
 
-### Humanize generated text
+### First-pass wording
 
-Paraphrase the generator sentences into natural requests. This always runs
-locally with Ollama and `qwen3.8:27b-mlx`: a local model is good enough for
-rewording, so frontier-model tokens are not spent on it and project data never
-leaves the machine. The original sentence is kept as `source_text`:
+`feln generate` builds requests from the same comparisons and spatial relations
+used for SQL. It varies questions, commands and short requests without a model.
+For example, a negative distance test becomes “Find oil pipelines with no water
+wells within 25 kilometers.” Case-insensitive matches say “ignoring case”.
+The command above produces ready-to-use requests in a single pass. Adding
+`--sql` includes the compiled query alongside each request. Omitting it leaves
+the wording unchanged.
+
+### Optional paraphrasing
+
+For more variety, optionally run `scripts/humanize.py` with a local Ollama
+model. The original sentence is kept as `source_text`:
 
 ```bash
 ollama pull qwen3.8:27b-mlx   # once
@@ -325,17 +318,17 @@ distance results.
 Pass `--sql` to add a DuckDB SQL string on each record. `--normalize` writes each
 WHERE in the canonical `normalize_where` form `identical()` compares by — quoted
 lower-case identifiers, sorted conjuncts, bare literals: `"content_type" = 2 AND
-"countryname" LIKE '%Denmark%'`, not `content_type = cast(2 as SMALLINT) and (...)`.
+"water_depth" > 100`, not `content_type = cast(2 as SMALLINT) and (...)`.
 
 When a layer has subtype labels, they always supply the feature name in text,
-for both primary and spatial filter layers. For example, a subtype label `Oil wells` produces
-`Show oil wells` with `kind = cast(1 as INTEGER)` while `meta.layers` keeps the catalog layer name.
+for both primary and spatial filter layers. For example, the NorthSea subtype `OIL` with `--alias-suffix` produces
+`Show oil wells` with `content_type = cast(1 as SMALLINT)` while `meta.layers` keeps the catalog layer name.
 Labels are lowercased in text; `--alias-suffix` (`generate(..., alias_suffix=True)`) appends the
-layer alias — `Show oil discoveries`, `List all dry wells` — which disambiguates labels shared
+layer alias — `Show oil discoveries`, `List dry wells` — which disambiguates labels shared
 across layers. Leave it off when the alias is not a noun (`all`). `--layer-only 0.25`
 (`layer_only=0.25`) phrases that share of subtyped layers by alias alone — `Show wells`,
 `List pipelines` — with no subtype filter, and the subtype column then competes as an
-ordinary condition (`wells where content type is DRY`). Additional conditions are ANDed
+ordinary condition (`wells whose content type is DRY`). Additional conditions are ANDed
 with the subtype filter; no pluralization or dataset-specific filters are added. Missing
 subtype metadata falls back to the layer alias and ordinary field conditions.
 
@@ -360,8 +353,8 @@ Human-readable field aliases and optional column hints such as
 `Text for value YES: that are included in a field.` control boolean wording.
 Composite subtype labels are quoted classifications (for example,
 `wells classified as 'gas/condensate shows'`) when `--alias-suffix` is enabled.
-Each spatial constraint names the returned primary layer explicitly, preventing
-three-layer requests from reading as a chain. Mixed catalogs include tables in
+Spatial constraints share the primary subject. When a filtered target could
+make a three-layer request ambiguous, separate sentences repeat the subject. Mixed catalogs include tables in
 single-layer requests, never in spatial relationships.
 
 ## Library
@@ -372,10 +365,11 @@ from feln import FELN, FELNCompare, FELNToDuckDB, Layers, parse_relation
 catalog = Layers.load("Layers.json")
 query = FELN(
     layers=["Wells", "Pipelines"],
-    where=["status = 'SUSPENDED'", ""],
+    where=["content_type = 1", ""],
     relations=["withinDistance 5 miles"],
 )
 
+other = query.model_copy(update={"relations": ["withinDistance 8.05 kilometers"]})
 score = FELNCompare.structural(query, other)
 sql = FELNToDuckDB()(
     [catalog.find_layer(n) for n in query.layers],
